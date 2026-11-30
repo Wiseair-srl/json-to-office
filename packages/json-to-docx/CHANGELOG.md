@@ -1,5 +1,15 @@
 # @json-to-office/json-to-docx
 
+## 7.10.4
+
+### Patch Changes
+
+- ca1f8bf: Bump docx to 9.16.2, which numbers drawings and bookmarks within each document as it packs, and drop the passes that renumbered them here. Documents from the default renderer number their bookmarks from 1. A bookmark named like a contents field's own (`_Toc1`) keeps its name.
+- Updated dependencies [d8cbc14]
+- Updated dependencies [ca1f8bf]
+  - @json-to-office/core-docx@7.10.4
+  - @json-to-office/shared-docx@7.10.4
+
 ## 7.10.3
 
 ### Patch Changes
