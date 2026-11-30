@@ -27,13 +27,13 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'blocks/report-data-fallback':
     '6e92f4b61c69208d23f3d7b77ea78e21951f740e585ea89119434dcbb91fb1f6',
   'blocks/report-chrome-fallback':
-    '459bc7617a5ab3635eeaf8b460fef9c1aed703934f913a347a77abaf55a95275',
+    '34adb4eb4a35ec54f7fa77cfdde4039d4e03d1f8fda79c3f8e7632d4db599b79',
   'blocks/report-chrome-consulting':
-    '8c888b75047aecf45fb9f1418813536067175aeb915fdaa09fc34f952f2b3165',
+    'a47f55e3069fba1bbfe04f51b37bc67410e5b10478c0d3a16b0f88fbe7fcdc65',
   'blocks/key-takeaways-fallback':
     '5b6b67cf69aa5fe29b191e8b8b065b9c15f805a9a13415d015da5710e2edc91c',
   'blocks/key-takeaways-consulting':
-    '3e18e266b40f1633da00cf27934eaf3e304b2c3d6e59d7f8dd36487343417eda',
+    'a805b623ab83165a01a3d9da080a64c190e8980baa980a84c8e29cf153462201',
   'theme/shared-foundation':
     '031b9b651db5b9cbc0083706c9e8c963328fd6d0d75023117242c624d9d35b66',
   'text/plain':
@@ -91,7 +91,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'text/placeholders':
     '036faa6d978479da02bb8b2aa0b297b5a201bdfc5ed00ea4c49bdc0fa7e38b76',
   'text/bookmark-ids':
-    '507ca2b80f26ee1b81ba4b97054def79321110af7eac301eac27b525eeebd1c7',
+    '2942e7bcade8d593d1c4bbd11a4d992f3f79df5ff54e18159fcdda17e7119244',
   'text/markdown-lists':
     'ac57f717a7d65f417c853ace911d1b66b91c08e9e7afc5823830b6745c95a514',
   'text/unicode-and-xml-escapes':
@@ -99,7 +99,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'text/floating-frame':
     '4b8e5c230ca06336a7decf32b55bb2d4a717886b9903c1418e803aa57f815102',
   'text/all-features-combined':
-    'a0541bb149f55ad05c6c8766802e07604da7eb57b002e83e0c1ec8cc7a6d1e48',
+    'f1a8183111f96164b8e87d512f2dc8424f64796c9c75487722387d1e1102bc06',
   'structure/minimal':
     'fa148117d89428733a215a21f7948cc66234efa685a6129afae3d20896703d51',
   'structure/metadata-full':
@@ -109,7 +109,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'structure/theme-page-source':
     '78e563dd386364b6090b418730c16f2d4c37aed83900e1c176eeeb71e90ad7bc',
   'structure/sections-multiple':
-    'ca307b67d64815fe6d62e58222d3175ee3c652d0cd124d9f080f4a5e1524d33a',
+    '1839b4b7b43474b070b9bea8a06ee107d885f93494c9f8de6c1f1b4e313d9c17',
   'structure/section-page-break-off':
     '0d599dc561459d1c1787639e634666cdced9faaab1dd29ca81c2f9a0a9a2baab',
   'structure/section-page-break-mixed':
@@ -143,7 +143,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'structure/header-footer-styled':
     'e1ccb9831de3a13589f994df00c448475f21e16ac2fff3d98d28b032845769b1',
   'structure/footer-page-numbers':
-    '9c6c354705e259d922f280992f40e3c6aa4d11ddc008f989c91097f8e4f17033',
+    '73a240db8fe6447620e5fd7ed5b36b36416584609588b5d3e174519e24d57667',
   'structure/header-footer-date-placeholders':
     'c818195a2e9c637d3f95020298c61a3f192dfd20059190ff93c954798fb2dffc',
   'structure/header-image':
@@ -161,71 +161,71 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'structure/columns-auto-width':
     '0d3d8a4e330ad578f69af21ecf67a93f9c81e83ea9872f3b8d3779dc1fb46279',
   'structure/columns-between-body':
-    'fef49a8137dc226cf99bcd1c431ee15798e0bd65b87f95fb02b63f6029ec01a0',
+    'd53bbe42c4d92ac8a3bf7339cca302f08e2b89da385b011df253d50634f6ded7',
   'headings/levels-all':
-    'b42f23d10faaf012804c3b285ea302caca8bc4fecc945e182cbefc4105ead7d3',
+    'a7bf154387b70accfbaa74a74775d5f73db2cab09d64fc841453a60cba394454',
   'headings/level-default-and-empty-text':
-    '8ff08ae6aab7211b62b295a2ffb19cb8f6db88bad8d1dfb29ffcc6fc99027916',
+    'e0ea17e028aee1a4e1434cfce16ae3d12f9edeecc6b3677f443f58f778c28352',
   'headings/decorators-in-text':
-    'daaff38b8f4ca7255028067a0d42bad99152249e7dc863f7dcfa86a28abda7ca',
+    '06ea7edb51f1a3991ab48f1937236581e5b51347d7fdd675f1692cb7d9c38fb5',
   'headings/font-override':
-    '8389d80b2e8afe342adb215c5a1bf7b98b4653f5bc1c63275d179cf1fc9d512f',
+    '515ef5f0e7a6c1eeacfa735b4a5a0b640095d35cb630c55b0d0d3b58a3f252d2',
   'headings/paragraph-properties':
-    '6eaf71b936ea62d8770b52d6c6f101ee4b86622598c106423ed0d590dab28717',
+    'bb85d487db02b8689e6bae143f4763ab7708df025154baccb56a22d389e0a9d7',
   'headings/pagination-breaks':
-    'c368b039c966a33d79c2c8e5c45b53b772b89c36c09166d931e02b178a7c51ab',
+    '3da3202bcb2aa38e2ead4e29f1f458673d1f32e2db611e9dc7017af225fd9496',
   'headings/proofing':
-    '6f048c7357b5333200bd83695f05efc84b2f40c597542740888c9a27f9ac4d8d',
+    '49f6559a7b71c595e9d0596aa31437bd24f7d8b2c68e7cedbed9e8eb8c54f1e1',
   'headings/numbering-nested-levels':
-    '8daff9f9ef474031b7661d7c5ab965ed329083f7fdffada099ecabe5c0270c3b',
+    '31ea47d1e7e07640b07ae683644089a41d1a544236a5a426f6058a692aa336f2',
   'headings/numbering-document-default-and-optout':
-    '499395d3f38f3b6bf5c5230b01a1f8f1d042d56b71adc69ebd39a37f9df22b76',
+    '68171450be221e9e6c10815aaec84f2a4fdcd28112811ec78b6af2f88e980cc5',
   'headings/numbering-level-gaps':
-    '1d61631d89fc15b30e166caf800c48e3a8de85e9b148e5e104b41afea0c35815',
+    'dc627f385b8fea331109e1217334d3a661cc68ce10c5ab1aaf8e97e860be16e4',
   'headings/bookmark-auto-slug':
-    '72c754b110dbb7f025132aa56005847083edcbccf86bf344f50a1797abc6c1f0',
+    '09b77e1428cb5b095adf4d99d440115d5920d1782470912ad398e20c34a5a7af',
   'headings/bookmark-slug-collisions':
-    '33fa8d4899a42290c58a686f239d72cace87844572f4707cb919a2a411b2bcdb',
+    'e3f368ef77247d1c8d8da0c54c30628308717d5295cc8e9a5dccdee2e6352361',
   'headings/bookmark-explicit-id':
-    'a430d2637b82139e1c4032d7404d4799c1942e504a0364331f460ecc3a86b671',
+    'f78e6fff9629f81c85ff0d1439e6ef4f3cf9a44529195eea489c2dd79c40cd96',
   'headings/internal-link-paragraph-anchor':
-    '3f076e735a25ed19ee47a7b0d3944685969ba94d36136794259dc887748a00b7',
+    '47de59146e82f08ac9cec7799edcb5a7fdecef4335df0ddfb43f1a261bd8adb1',
   'headings/internal-link-dangling':
-    '33ea82d632582b428d53f8b82a45eadc3e21fe2abed9f0dc24fb7196b304ab93',
+    '33ff0bf3b14b26f6449b2189be48ba19b6774ad6f987dcaaf63fd68fa426b63a',
   'headings/links-mixed-inline':
-    'a97f7abb1e0f7eb6efc00fead1a44d39ed70f84767aa73b0a4a7515031af29c7',
+    'ceaa2b7197e3a63ce588f21e46867c4e859e2de8b81b1f6436dae035e4db38c8',
   'headings/internal-link-in-heading-and-list':
-    '35666c4891fbd5fc123856c69cf9f7493d3c2f567d464c1f24add014806be4c8',
+    'a5dbde0e83de2a2b12d259ee5d9579f2f5c1b51dc2253885e800cf14cd1ef3b4',
   'headings/cross-reference-formats':
-    '7985a93aeaf588ce96d2de6f1442a1cd4a0f4d92047890518044977ee24c67e6',
+    '5ec4f24fafb55350e496782f5f349e95723ab0345bf34bf5b7639061ccbdf910',
   'headings/cross-reference-unresolved':
-    '6110473b7d959b6ea7f846cfd5bea2226fd4edb40be4f9f8d0fedf6ad8913dba',
+    '6fe51825f8b0e5af2d4bff82f62ca21a65508a73a280b174768cefd6e08808bf',
   'headings/cross-reference-list-item':
-    '1f059c21445ca852e61e7b71b48a9c73a7e7b9b8b51a5b49bbb893d72b2cb13a',
+    'ba9209079cb7943ae6a6c53e5fef71603245ea7e9b3f9d75f7f524ebc19f79fe',
   'headings/toc-default':
-    'f42b85d1a62823aefc762b52180d15eabcca44ec168b17f5419238eff62463c1',
+    'a78b9c4e2dcce13f06c81c56329c53810876585fc70840edb4f5760e039d3da1',
   'headings/toc-depth-ranges':
-    'e9a4b6a7ab5803c352e2e0d9afa55cc2197c4b9016d003a1877652a59e6dfdf9',
+    '0108459e02e77ca51766e76eff421aae031c1bfcdbe273353e7be8b9c16d0621',
   'headings/toc-page-numbers':
-    '42efcc4a99927ba4e0f3245870358e7d43d723ac55a8ceaf43d23f3c1371b80b',
+    '4acdedadcf515f6869b3f84ddfb106fc3c5b19d000daaf2b2259b0510f3e8c63',
   'headings/toc-title-and-page-break':
-    'bdd5623d5376a455cc42279f10e640d284a53413a884ea447ecc7f644243891c',
+    '1a7dae864d7925fd2a9af1cd314491f1499361a13aa2d13b58acddd6504c2e8f',
   'headings/toc-scope-sections':
-    'f5fc63b87b87b51860f9a2b009cf553c74d9895cd96b2143a4e08e9828181da4',
+    '4e30ca6686b292ae4975fc0463aacec1c3f2cd8ba762ce201307868cc5915fdf',
   'headings/toc-style-mapping':
-    'a1bd60b2deafdf0fdb8bf436df41cc49922985b1d3cfd7dcb79ea622328e0483',
+    '5e708a6096259d7e7a2de80d10f33e99de928eed28253d7e23a0b8f391aada63',
   'headings/toc-numbering-style-legacy':
-    '3cd8acc73c85147178ca9c88eded5c21d98a93ac3024af4d59252dd83f31b66d',
+    'bca92322fa1c3b1853d73582c6e3de618ee3f7de95730e9d7867432811c7cf98',
   'headings/toc-cached-numbered-entries':
-    '1030927e4b51e4036823d2bc88e0712c60e8581469a405af3bbce9243a45a34b',
+    '8b9c4fbbfcce4a8dda3afc28af7d6206b617fab3fdfeb7795c494b052d5dd41d',
   'headings/toc-in-nested-container':
-    '443b693af106ad7406e0770b83d7e7b5063f09ae2790fcea0fd2155e92dbbad2',
+    '80443df50be36d68068c73384587a668e6b5a83affa2d79b5448991d955d30d4',
   'headings/toc-in-columns':
-    '635792fc25c9b4fc32b4184106b521fc730e6ac31966b0d286c327549dd7e469',
+    '3473b368bdbb14f5ee59eebbec6d634966d8262fcbc1b7d92b2548d879aacba6',
   'headings/fields-page-numbers':
-    '35d776d406a8fb064e39063bad6c278336e6a25d415f95c3c80e069e416fe5ec',
+    '74fd30ff00f029d0dbcb7989465e649556e1293e984a73dab434543f184e0b96',
   'headings/header-footer-link-to-previous':
-    '88fb8048eb0a4427218913d6576e308665b3f2fbe7ea83c7df593e743ed7f278',
+    'e80fce3cc42a8e4331c025d28971bc79862e75944f2e05b548d4952ed9495d1d',
   'lists/bulleted-default':
     'e9eb266b531fd37ee0ed48751f90850a5847a96079340c1c66857a3e5ce8d19d',
   'lists/single-item':
@@ -283,9 +283,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'lists/rich-text-items':
     '02ceed0c98f4b28fe70099b6dfc2991db39f7d80eb311b4a00de137fccc0f7d0',
   'lists/item-internal-links':
-    '49c52dda81c3853a5640b47707a6164d76ce9b97ec73319eb357f1c08c37dc4d',
+    '107e75ac81ced35e499711e1a4d6ef4dd071ca526f5583eba6cc5996d0483314',
   'lists/item-cross-references':
-    '5b8e612631eee89cb6406223fe58b16d409e5fd9c3af2ff2436049c22b7bc673',
+    'ee4824f15350ec9f2b36f58ca641909daa3a53bfe76e07deec6dab5662dd762c',
   'lists/item-revisions':
     '568826e1031573e7677369b61745705349b6e4f1fd748826807409772d9d9300',
   'lists/comment-thread':
@@ -303,7 +303,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'lists/disabled':
     'b24b3c8370059dbc88adc717eeda736bae0836d12365ba1de1753d5c289eed6e',
   'lists/in-document-flow':
-    '592f0a64b8bb5523dc6bb5fcbf72438896ad361a420ed2a1fab74cea64313994',
+    '6e420e6925f1536c576c19496483923d01e36b07287a68652026f036f707fb7b',
   'links/single-external':
     'feda1ba71d823c6db12e282d65a2e96718dace6ac8df3f971027be13fbe97d93',
   'links/multiple-in-one-paragraph':
@@ -317,11 +317,11 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'links/query-and-fragment':
     'e89af0851e5d9cd64ddc301476b862a36932f596766e41318a3efc96e8af0954',
   'links/internal-anchor':
-    '2bf5249350ecb8a34c59f87362d294237416ef74d0aef85251d233a8d4af49ec',
+    'c6c98a575ee361f8d4fb5f4a41e5bd4af2a9ae92e224777760733dd986097184',
   'links/mixed-internal-and-external':
-    'af1379b8a150dfece734cb825e9f07d566af134b7ac968ba24b37a9c3587b03c',
+    '5fc0b9d0fb8ed88b39b4a54e10dad00af9a2be61ea1cd3857a326c79f280475d',
   'links/in-heading':
-    'c8272656280259efbb31a192afca60bd898a2cbf3e9c074e35af10548c854088',
+    '01880a9ba48e34e0bb6007156f404d60538485f25f25da2166b29f7f8969b4c8',
   'links/in-list-item':
     '70b8d363c04b8cc0ee43f92f677762091d986a72e667ee7b4e250a69eeeea50d',
   'links/in-table-cell':
@@ -439,7 +439,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'blocks/text-box-floating-table':
     '0335e073db8fb0b9c838677521504ff22c904b42f09ef0f0e4cd91d32de211dc',
   'blocks/text-box-mixed-children':
-    '19002b5cd35e5e4ae9de4b8e86b2344af812a69ac51e468bfe55a9d422f8f9a2',
+    'b45f2217aef8ff1d13f14f50f886116bb9b0bcea0438a7c6b53791a0fc7d4b55',
   'blocks/text-box-empty-children':
     'ca5d286a19be973d4e3912c97ddf757c695523d17accb6d0b16c41e1d6b50c64',
   'blocks/text-box-shape':
@@ -475,7 +475,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'annotations/comment-thread-resolved-state':
     '87fbb10b53fa08443f02b6e9739d3934c1db414d76bb0a470cc382262b869b0b',
   'annotations/comment-id-allocation':
-    '4ceac3c58d00dcdfe60b0f87bcaacd0b5a6fe0037ef86e68c80520a53eed08cc',
+    '284d13206d080f2715e19e9844f93d405fa9282b80dfd7db5f3285ff79d9a517',
   'annotations/comment-multi-run-range':
     'a7b67115e11c5c714f90e26cf1b1979f78513b5ce6447f39ab350c9b7f1b4b12',
   'annotations/comment-anchor-edge-cases':
@@ -515,69 +515,69 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'annotations/revision-literal-markdown-and-placeholder':
     '17da0179946a8260c52d690f81b24e943c477237f65655d2e7528622d1e07932',
   'annotations/revision-heading':
-    '4c404551d69703ca6bdf86e3a8e7a580bde5bb04e996e574158b86e4c5059fd8',
+    '789f43fc2278d052f8e0e2c6585dcc21bc2a230162ba6a3ab4ab00ae615be37f',
   'annotations/revision-list-items':
     '8cbe1c6d82b9efff18969d9a22a6cf6952b0b2872114c7dd358911453d7e9aff',
   'annotations/revision-styled-paragraph':
     '38f768cf8f76bc850a1da2b8dc19bed4e1c532ef0971013c9a1f55f0905c79ce',
   'annotations/revision-with-comment':
-    '334a3de2a245b50dca3a451ea79a009311478d5c8750c9ca38085799e9c8fcff',
+    '00f9a93b328e11cfc34bb1ab8e4e2019ee78610c3ace9b360495ef8477cd365f',
   'annotations/revision-table-rows-and-cells':
     '7e970e768a5e0584e004bd6a40657fc1d3dc216145e5905ae086ffa327647db4',
   'annotations/track-revisions-setting':
-    '33c934c83d684972f5db2f20139525d4deb1b858f9a6645edaacc0c326abb7c0',
+    '6ce1d6bb820ab3204f2d85355da1d1d76d12d8b88cb68af8a8c1ebc9497cf642',
   'annotations/track-revisions-redline':
-    'ab430f547866d8ddee490ad1c391439473dae378f2cb4f35257f2b1331ac7bf6',
+    'f11db8530b00c0305ba9f2eec8dd5938b35227837eaae4569d73b53644434a67',
   'theme/builtin-minimal':
-    '6b1798516d595192c55cc9874abf07137a824bb6c7555d737d0d356a7a08bc0f',
+    '376ef977d4521d33ffb31421f2ca06f93a81088e376deceb40d36c010a453ccf',
   'theme/builtin-devportal':
-    'b85b68d33984ac6635a3580e9988883baddfaaf25133c043af565025538f0688',
+    'd7333cd615a47c519003959a93fb5ee1a0ac892c653d866a3960bdc175b885a1',
   'theme/builtin-vermilion':
-    'c67de404888a0e136e03678b63fbb08b9382d4729b3944f5b136a7c578651201',
+    '661cfc243da3f759d8b4d679d22d5e50bd4bf9e1154861f9cfb9d3eb841e2f71',
   'theme/builtin-consulting':
-    '83c231a0cbdd03629bada17d150c57fa04562257377d2d733d80545cd6342bd3',
+    'f138f54caeeb0dc0f707e8a42a106487ccfeb39017e92e88bee1b4307de67b19',
   'theme/name-omitted':
-    '83c231a0cbdd03629bada17d150c57fa04562257377d2d733d80545cd6342bd3',
+    'f138f54caeeb0dc0f707e8a42a106487ccfeb39017e92e88bee1b4307de67b19',
   'theme/name-unknown-falls-back':
-    '83c231a0cbdd03629bada17d150c57fa04562257377d2d733d80545cd6342bd3',
+    'f138f54caeeb0dc0f707e8a42a106487ccfeb39017e92e88bee1b4307de67b19',
   'theme/inline-theme-object':
-    'ccda6bb70c1b960e4a122c4a798e178bc8ee922a135c21bc866e87784da72f6c',
+    'f09a653f13fbc5eae88c7f2e5c76419454305d814a6e83167fc124ffd57746df',
   'theme/overrides-colors-only':
-    '9eee027dcea5411968f61488d8b750173f7c36dc9af8006267139c64adb52e4a',
+    'b8ec3986cf17493b2399f913d48c484d2eedb2dd45a97a8b9e20cfb60e5619d0',
   'theme/overrides-fonts-partial':
-    '30af0b5b9a920482d83040e943804813b8439f5c7078988725bc55e502c75836',
+    'bbfda2a37e706af3b689482f476e4a0e3582b9aa69e2b3171d179f5a632b9411',
   'theme/overrides-styles-metrics':
-    '9f2a283ec11256e461a90753390f2f9edafeea6a5f0e2aa92ce8a4f5fa3ad11d',
+    '19ee7b3891fc5bfbea18dbb36a8280b05ab9c907e343bad093b5ddca02397050',
   'theme/overrides-styles-base-chain':
-    'e62cb36d41936bac40ff65dea8e7fd1c519b28d9d139b65d0f064c53a5df261b',
+    'b581a0baff50d38dd78dc89656b99e7b564225db8f4abeb534cdbebc37612b87',
   'theme/overrides-empty':
-    '6b1798516d595192c55cc9874abf07137a824bb6c7555d737d0d356a7a08bc0f',
+    '376ef977d4521d33ffb31421f2ca06f93a81088e376deceb40d36c010a453ccf',
   'theme/overrides-over-named-theme':
-    '67f1ec36155504b7693b5091bd9f235896b4d0fb179c271deb0dd4997ada0957',
+    '8840e489f669910140a9aec27e958847fff470219dece144fe276e4f9a52d03a',
   'theme/color-tokens-in-components':
-    '6f65202909fde4879d282be55301ec7ceedbb552dcd14caabb211ed94480a23e',
+    'da28e71215490e9f0472d94eea6d6b38adbc8dc357d1f275bb85a8fce14b2c2e',
   'theme/color-hex-literals':
-    '6f65202909fde4879d282be55301ec7ceedbb552dcd14caabb211ed94480a23e',
+    'da28e71215490e9f0472d94eea6d6b38adbc8dc357d1f275bb85a8fce14b2c2e',
   'theme/color-extra-accent-slots':
     '297308d920b43a117580466d178f14f05ec697509ca9ed6c3d5639ddcdc07b58',
   'theme/font-registry-safe-families':
-    '59c392291d37cb89227558fd704cb746bc6e256ae117e533273973349a735d3c',
+    '4ed1460881ac5ef071efe69826c9da725076cd97f9f7c7ea689729dcddcee916',
   'theme/font-numeric-weights':
-    '0f3a0fa2365508687a27857c2dc324b81d2992244616800d193f4821e9912115',
+    '418e9697b496077f227d9965e34f731abc0fc1fb2b20c71b9c7aeb86b837c3ce',
   'theme/toc-entry-styles':
-    '5a0dcef03d3c94db3b0aaf7a7238c374cea7e5e7a401580601fbcf147052b4c2',
+    '2f8097158ff91c8cf4aa7500e2a584d4e5f76ea035ce9466398926bafeb4029f',
   'theme/component-defaults-document':
-    '3e5b95d99032b1fd26a17b333e8aba127a3301841c324169c8d0397ab500d6c3',
+    '710b205621fe254afbdf68a4b5755b32b665949b373827eff095af606a7e494f',
   'theme/component-defaults-instance-wins':
-    'f4fc19054bb6f4b66809ff1829762f6a191aad122e3eb7a25db7875872481793',
+    '8e18aa76e1f5197847f4eff1ac52aaba9ecda9c3b7d3373802d4285a684b03f3',
   'theme/component-defaults-heading-numbering':
-    '41999f2f5497b4279aedd16b5a8ab4ada1b9e52b36e43c8395f73b2c94399624',
+    'ed0f33d96f3202bc4a5c03d05b959bec9a4ecb8d4c4515b20e85c637c95d07b5',
   'theme/language-document-default':
-    '19bb10348a218d3276b88afbaa5172dc60eb70a5a8cc22270315b34134bdb58b',
+    '91ad77b6429fff532b096264d8ef8257985daa30b2997d9714210f1d13e630f8',
   'theme/language-component-overrides':
-    '1e00de542de6033cc6d0d3b4128aed5917c95085ab5401255a08267ac8cd138d',
+    '5f0ecf3698db0dccf3b15bc343b195ddb4cfd83ba96e54879b71453f97fb5bed',
   'theme/no-proof-words':
-    '1f78ee87abb9dcd727b98b1a49882a1c4cfd972b4d7b2537aabe3495d6f07fbc',
+    'ab59514ce2bb03301afe7c0277f47c15bf8f65e87d14533c8aa6c43febee30d2',
   'theme/example-practice-note':
     '140a9dbc4ba7e81f8d24b78a96543e7e7b54f553be9eee81c7bed50e5ee421f0',
   'theme/example-field-review':
@@ -615,7 +615,7 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
   'drawings/native-visual-pictures':
     'acde59b56543227052962a8939b498659b4943093ed10ba5dff65266fc4cad87',
   'drawings/native-visual-placed':
-    '0d22e0e9e1d2f1770cd8bdb3272e626ad8413174b7a1edf897119f485d4cdc5a',
+    '5d11f68b392806e45649faf122ffec1fd322c29901c46902ed15f9f8098a4920',
   'headings/toc-in-text-box':
-    'c22b9e8c38a9b27b56b7a9c4f229661badfc92b3ae281b8257b7b09ec8fb637c',
+    'b2895659e580c22061af1fe8fec71b3d2a4f3c71fc1df521d5339de04fc0c6b4',
 };

@@ -44,7 +44,7 @@
     "probe-image-size": "7.5.0"
   },
   "peerDependencies": {
-    "docx": "9.16.1"
+    "docx": "9.16.2"
   },
   "devDependencies": {
     "@office-open/core": "0.14.6",

@@ -497,7 +497,7 @@ docx.js one rather than a translation layer on top of it.
 | table of contents, cached entries   | title/level pairs, entry paragraphs built internally  | fully-built entry blocks, so this adapter writes them                                       |
 | run size                            | half-points                                           | **points** — the backend doubles what it is given                                           |
 | cell margins                        | `{marginUnitType, top, …}`                            | `{top: {size, type}, …}`                                                                    |
-| `wp:docPr` ids                      | a **process-wide counter** — see below                | a **module-level counter** — see below                                                      |
+| `wp:docPr` ids                      | numbered per document by docx.js — see below          | a **module-level counter** — see below                                                      |
 | theme part (`theme1.xml`)           | `Document.theme`: name, colours, heading/body fonts   | Office's theme always, no option for another; the adapter splices the IR theme in           |
 
 `@office-open/docx` numbers `wp:docPr` from `_docPropsIdGen`, a module-level
@@ -508,11 +508,9 @@ The adapter therefore states an id on every drawing, allocated per render in
 document order. docx.js had the mirror-image problem until 9.8.0 — it
 _duplicated_ ids (dolanmiu/docx#2719), and every drawing outside `document.xml`
 was `id="1"` — and since 9.8.0 has this one: every drawing takes the next value
-of a counter shared by the whole process (dolanmiu/docx#3521). Rather than state
-an id on each drawing it builds (`altText.id` would take one), the docx.js
-adapter renumbers the packaged file, one sequence across every part that can
-hold a drawing: `document.xml` first, then headers and footers by number, then
-footnotes, endnotes and comments (`utils/fixFloatingImageIds.ts`). Both are
+of a counter shared by the whole process (dolanmiu/docx#3521). docx 9.16.2
+numbers them per document as it packs (dolanmiu/docx#3944), so the docx.js
+adapter does nothing about them any more. Both are
 covered by `__tests__/document-isolation.test.ts`, which renders a document
 carrying a picture, a shape and a header image twice and concurrently, on both
 backends, and asserts the ids unique across the package;
@@ -843,14 +841,10 @@ frame of the placed size. The alternative, rewriting `a:chOff`, `a:chExt`,
 `a:ext` and `wp:extent` to office-open's values after packing, is more brittle
 and is not built. The corpus keeps every child inside its canvas.
 
-Three things docx writes cannot be stated through its options, so a post-pack
+Two things docx writes cannot be stated through its options, so a post-pack
 pass, `drawingGroupRepair.ts`, puts them right, only for a package whose IR
 holds a group:
 
-- **Child ids.** Every `cNvPr` in a group comes from docx's process-wide drawing
-  counter. They are renumbered in one sequence after the highest drawing id
-  anywhere else in the package, walking the parts in `fixFloatingImageIds`'s
-  order, and every part holding a group is rewritten, for that pass's reason.
 - **Rotation.** docx writes `rot` as degrees × 60000 unrounded (`7.123456°`
   becomes `rot="427407.36"`, which `ST_Angle` forbids). It is rounded and not
   wrapped, exactly as office-open writes it, so `-30°` stays `-1800000`.
@@ -875,8 +869,7 @@ What still differs from office-open's output: docx.js computes
 `anchor="t"`, `a:noFill` and `a:ln/a:noFill` are stated; a colour-only outline
 writes `w="0"` rather than no `w`; a colourless outline writes `a:ln/a:noFill`
 rather than an `a:ln` with no fill; `line`-family presets use `wps:cNvCnPr`; a
-picture with no crop writes an empty `<a:srcRect/>`; group-child ids follow the
-last `wp:docPr` rather than their own group's; the pad carries
+picture with no crop writes an empty `<a:srcRect/>`; the pad carries
 `adec:decorative`; insets and line widths past 1584pt are clamped; and an
 overflowing child grows the frame.
 
@@ -1096,6 +1089,7 @@ previous implementation finds what a feature checklist does not.
 | docx 9.14.0 → 9.15.0: 26 corpus goldens moved, `word/document.xml` of the 13 cases with a contents field and the embedded workbook of the 13 cases with a native chart; `office-open` did not move.                                                                                                                                          | docx 9.15.0 puts a contents field in Word's Table of Contents gallery (`w:docPartObj` with `w:docPartGallery="Table of Contents"` and `w:docPartUnique` in its `w:sdtPr`), so Word offers Update Table on it (dolanmiu/docx#2598). A dump of every corpus case under both versions, that element removed, is byte-identical in every `document.xml`. docx.js now zips a chart's embedded workbook with fflate rather than jszip, and writes no directory entries (`_rels/`, `xl/` …); the files inside each of the 18 workbooks are byte-identical and in the same order. Text drops control characters XML 1.0 forbids. jto already gives alt text an empty name and never writes an inline table position. `ImagePatch`, `trimPlaceholders`, `readTheme`, `with()` and script theme fonts are unused. `docx/layout` 9.15.0 still throws on an empty `<w:hdr/>`.                                                                |
 | docx 9.15.0 → 9.15.1: 36 corpus goldens moved, every case that embeds a picture, in the names of its `word/media/` parts and the relationships pointing at them only; `office-open` did not move.                                                                                                                                            | docx 9.15.1 names media parts as Word does (`image1.png`, `image2.png` …, counted per extension) rather than by a SHA-1 of their bytes, which Word for the web showed as an empty box (dolanmiu/docx#496). A dump of every corpus case under both versions, media parts renamed by content, is byte-identical in every part, with the same number of media parts: identical pictures are still stored once. Three cases list their parts in a different order, because the new names sort differently. `patchDocument`, `fromXmlString` and the auto-height text box fix are unused. `docx/layout` 9.15.1 still throws on an empty `<w:hdr/>`.                                                                                                                                                                                                                                                                                   |
 | docx 9.15.1 → 9.15.4: no corpus golden moved; `office-open` did not move.                                                                                                                                                                                                                                                                    | 9.15.2 stops docx's published types from adding `glob` to `import.meta`, which broke type-checking in projects that declare `import.meta.glob` themselves, such as Next.js apps. The 9.15.3 `patchDocument` speed-up and the parse5 bump in 9.15.4 touch nothing we use. `docx/layout` 9.15.4 still throws on an empty `<w:hdr/>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| docx 9.16.1 → 9.16.2, and jto's own renumbering dropped: 78 corpus goldens moved, 77 in the `w:id` of bookmarks only and `drawings/native-visual-placed` in the ids of its drawings only; `office-open` did not move.                                                                                                                        | docx 9.16.2 numbers drawings, the shapes in them and bookmarks per document as it packs (dolanmiu/docx#3944), so `fixFloatingImageIds`, the child-id half of `drawingGroupRepair` and `renumberContentsBookmarks` are gone. A dump of every corpus case before and after, bookmark ids replaced by the names they pair and drawing ids removed, is byte-identical. docx.js pairs a bookmark's start with its end by the ids they had before packing, and takes its `_Toc` ones from a process-wide counter that can reach a section's, so the adapter hands it jto's ids negated (`bookmarkId`, `emit.ts`); none is written. Without that, a section and its last heading swapped ends when the counter agreed. Pinned in `bookmark-numbering.test.ts`.                                                                                                                                                                          |
 
 | A `statistic` renders its `unit`, `size`, `trend` and `trendValue`, under two styles the document now defines. | All four props were declared, accepted by the schema and read by nothing: `{ "number": "99", "unit": "%" }` rendered `99`, and the shipped `docx-report` starter lost its percent sign with no diagnostic anywhere in the pipeline. The two paragraphs also named `StatisticNumber` and `StatisticDescription`, which no theme and no generator ever defined — an undefined `w:pStyle` resolves to Normal in silence, so the component purpose-built for KPIs set at body size and weight. The styles are appended only to documents that contain a statistic, so nothing else moved. `format` stays unimplemented and now warns (`W_STATISTIC_FORMAT_IGNORED`) rather than vanishing. |
 | A body paragraph or list item directly under a table gets 120 twips above it. | OOXML gives a table no space-after — the property does not exist — so the block below one drew hard against its bottom rule. A heading was already spaced by its own style and is left alone; only styles that contribute nothing of their own are topped up. |
@@ -1564,10 +1558,6 @@ a hyperlinked `PAGEREF` per entry, which is what the estimator fills; cached
 entries have no `PAGEREF` to fill. Around the estimator the adapter edits the
 body docx.js has formatted, before it is laid out and written:
 
-- The `_Toc` bookmarks are named and numbered per document, `_Toc1` with
-  `w:id` 3000001 on. docx.js takes both from a counter shared by the process,
-  so a second render had other names, and the first id it gave, 1, was the
-  first section's own bookmark's.
 - A heading numbered by its list gets its number back in front of its entry,
   from the cached entry (`1.1. Purpose`, not `Purpose`), where the two line
   up.
@@ -1630,8 +1620,7 @@ relationship or make deterministic renumbering miss a newly-added part.
 | `packages/core-pptx/src/renderers/office-open/chartParts.ts`      | PowerPoint packaging for native `office-open` charts, which the backend embeds no workbook for, and a scatter chart's style                                   | `[Content_Types].xml`, `ppt/charts/chart*.xml`, chart `.rels`, `ppt/embeddings/*.xlsx`                    | Runs before `canonicalizeChartIds`; workbook names and chart references are renumbered together |
 | `packages/core-pptx/src/renderers/pptxgenjs/packaging.ts`         | PptxGenJS-only sentinel fills and hard-coded table-style repair                                                                                               | `ppt/slides/slide*.xml`                                                                                   | Runs before generic `finalizePackage`, on the same open ZIP                                     |
 | `packages/core-pptx/src/renderers/pptxgenjs/svgRasterFallback.ts` | Replaces PptxGenJS's Node broken-image SVG preview                                                                                                            | PNG media parts paired to SVG picture relationships                                                       | Called from PptxGenJS packaging before generic finalization and timestamp normalization         |
-| `packages/core-docx/src/renderers/docxjs/drawingGroupRepair.ts`   | docx.js drawing groups: child `cNvPr` ids, whole-unit `rot`, alt-text and text-box markers                                                                    | Parts that hold a `wpg:wgp`: `word/document.xml`, headers, footers, notes, comments                       | Runs after `fixFloatingImageIds`, before `canonicalizeDocxBuffer`, when the IR holds a group    |
-| `packages/core-docx/src/utils/fixFloatingImageIds.ts`             | docx.js-specific `wp:docPr` renumbering, one sequence per package                                                                                             | `word/document.xml`, headers, footers, footnotes, endnotes, comments                                      | Runs after docx.js emits and before `canonicalizeDocxBuffer`                                    |
+| `packages/core-docx/src/renderers/docxjs/drawingGroupRepair.ts`   | docx.js drawing groups: whole-unit `rot`, alt-text and text-box markers                                                                                       | Parts that hold a `wpg:wgp`: `word/document.xml`, headers, footers, notes, comments                       | Runs after docx.js emits, before `canonicalizeDocxBuffer`, when the IR holds a group            |
 | `packages/core-docx/src/utils/packageDocument.ts`                 | Generic DOCX relationship-id, embedded-package, metadata and ZIP timestamp canonicalization                                                                   | Relationship parts and owners, embedded packages, `docProps/core.xml`, ZIP entry headers                  | Final DOCX pass, after every backend-specific repair                                            |
 | `packages/core-pptx/src/core/finalizePackage.ts`                  | Generic PPTX chart-id, nested-package, core-metadata and ZIP timestamp canonicalization                                                                       | Chart names and references, embedded Office packages, `docProps/core.xml`, ZIP entry dates                | Final PPTX pass, after chart and PptxGenJS-specific repairs                                     |
 

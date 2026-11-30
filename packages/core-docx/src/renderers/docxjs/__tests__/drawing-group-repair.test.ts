@@ -1,7 +1,6 @@
 /**
- * The post-pack drawing-group repair, on hand-built packages: which ids it
- * renumbers and in what order, the rotations it rounds, the markers it
- * removes, and the parts it leaves exactly alone.
+ * The post-pack drawing-group repair, on hand-built packages: the rotations it
+ * rounds, the markers it removes, and what it leaves exactly alone.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -47,45 +46,24 @@ const idsOf = (xml: string): string[] =>
   ].map((match) => match[1]);
 
 describe('repairDrawingGroupsInBuffer', () => {
-  it('numbers group children after every other drawing id, in part order', () => {
+  it('leaves the ids docx.js numbered as they are', () => {
     const repaired = unpack(
       repairDrawingGroupsInBuffer(
         pack({
-          'word/footer1.xml': groupXml(5, [700]),
-          'word/header10.xml': groupXml(4, [600, 601]),
-          'word/document.xml': groupXml(1, [900, 901]) + imageXml(2),
-          'word/header2.xml': imageXml(3) + groupXml(6, [500]),
-          'word/styles.xml': '<w:styles/>',
+          'word/document.xml': groupXml(1, [2, 3]) + imageXml(4),
+          'word/header1.xml': groupXml(5, [6]),
         }),
         DEFAULT_MARKERS
       )
     );
-    // The highest drawing id outside a group is wp:docPr 6, so children
-    // start at 7: document, then header2 before header10, then footer1.
     expect(idsOf(repaired['word/document.xml'])).toEqual([
       '1',
-      '7',
-      '8',
       '2',
+      '3',
+      '4',
       '0',
     ]);
-    expect(idsOf(repaired['word/header2.xml'])).toEqual(['3', '0', '6', '9']);
-    expect(idsOf(repaired['word/header10.xml'])).toEqual(['4', '10', '11']);
-    expect(idsOf(repaired['word/footer1.xml'])).toEqual(['5', '12']);
-  });
-
-  it('starts after a cNvPr outside any group when that is the highest id', () => {
-    const repaired = unpack(
-      repairDrawingGroupsInBuffer(
-        pack({
-          'word/document.xml':
-            groupXml(1, [3]) +
-            '<wps:wsp><wps:cNvPr id="40" name=""/></wps:wsp>',
-        }),
-        DEFAULT_MARKERS
-      )
-    );
-    expect(idsOf(repaired['word/document.xml'])).toEqual(['1', '41', '40']);
+    expect(idsOf(repaired['word/header1.xml'])).toEqual(['5', '6']);
   });
 
   it('rounds rotations to whole units without wrapping them', () => {
@@ -144,7 +122,7 @@ describe('repairDrawingGroupsInBuffer', () => {
       )
     )['word/document.xml'];
     expect(xml).toContain(
-      '<wps:cNvPr id="2" name="Text elements[1]"/><wps:cNvSpPr txBox="1"/>'
+      '<wps:cNvPr id="9" name="Text elements[1]"/><wps:cNvSpPr txBox="1"/>'
     );
     expect(xml).not.toContain('title=');
   });
@@ -211,8 +189,8 @@ describe('repairDrawingGroupsInBuffer', () => {
         .equals(header(before).getCompressedData())
     ).toBe(true);
 
-    // The group's ids were already in sequence, so no text moved; the part
-    // is rewritten all the same.
+    // Nothing in the group needed repair, so no text moved; the part is
+    // rewritten all the same.
     const document = (zip: AdmZip) => zip.getEntry('word/document.xml')!;
     expect(after.readAsText('word/document.xml')).toBe(
       before.readAsText('word/document.xml')

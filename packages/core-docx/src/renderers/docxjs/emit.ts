@@ -63,6 +63,19 @@ import { assertNever } from '@json-to-office/shared/rendering';
  */
 export const paragraphChild = (part: BookmarkStart | BookmarkEnd) =>
   part as unknown as ParagraphChild;
+
+/**
+ * The id docx.js is given for one of jto's own bookmarks.
+ *
+ * docx.js numbers every bookmark from 1 as it packs, and pairs a start with an
+ * end by the ids they had until then. Its own — the `_Toc` bookmark on each
+ * heading a contents field lists — come from a counter the whole process
+ * shares, so they can be any positive number, a section's among them. A
+ * section's last heading closes after its section does, and two such ranges
+ * sharing an id swapped their ends whenever the counter happened to agree. No
+ * counter reaches a negative id, and none is written.
+ */
+export const bookmarkId = (id: number): number => -id;
 import { emitChart } from './charts';
 import { emitMath } from './math';
 import type {
@@ -293,11 +306,13 @@ export function inlineChildren(
         break;
 
       case 'bookmarkStart':
-        out.push(paragraphChild(new BookmarkStart(child.name, child.id)));
+        out.push(
+          paragraphChild(new BookmarkStart(child.name, bookmarkId(child.id)))
+        );
         break;
 
       case 'bookmarkEnd':
-        out.push(paragraphChild(new BookmarkEnd(child.id)));
+        out.push(paragraphChild(new BookmarkEnd(bookmarkId(child.id))));
         break;
 
       case 'image': {

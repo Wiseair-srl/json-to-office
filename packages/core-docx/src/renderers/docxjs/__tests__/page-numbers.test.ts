@@ -90,7 +90,7 @@ describe('page numbers in a table of contents', () => {
     expect(settingsXml).not.toContain('w:updateFields');
   });
 
-  it('numbers the heading bookmarks per document, clear of jto ids', async () => {
+  it('numbers the heading bookmarks per document', async () => {
     const document = corpusDocument('headings/toc-scope-sections');
     const first = (await generate(document)).documentXml;
     const second = (await generate(document)).documentXml;
@@ -107,9 +107,6 @@ describe('page numbers in a table of contents', () => {
     );
     expect(contentsBookmarks.map(({ name }) => name)).toEqual(
       contentsBookmarks.map((_, index) => `_Toc${index + 1}`)
-    );
-    expect(contentsBookmarks.map(({ id }) => Number(id))).toEqual(
-      contentsBookmarks.map((_, index) => 3_000_001 + index)
     );
     // Every id pairs one start with one end.
     const ids = starts.map(({ id }) => id);
