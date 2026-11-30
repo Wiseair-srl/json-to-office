@@ -84,7 +84,6 @@ export async function createPageNumberEstimator(
     : undefined;
 
   return (body: IXmlableObject, context: IContext): EstimatedPageNumbers => {
-    renumberContentsBookmarks(body);
     restoreEntryNumbers(body, cached, separators);
     dropContentsEntryTabs(body);
     writeSeparatorTabs(body, context);
@@ -405,95 +404,6 @@ export function restoreEntryNumbers(
         (first.parent[first.index] as string);
     });
   });
-}
-
-/* ------------------------------------------------------------------ *
- * Heading bookmarks numbered per document
- * ------------------------------------------------------------------ */
-
-/**
- * The first `w:id` of the heading bookmarks docx.js adds for a contents field,
- * less one. jto's own bookmarks take three lower ranges: layout sections from
- * 1, nested sections from 1_000_000 and content from 2_000_000 (see
- * `CONTENT_BOOKMARK_ID_BASE` in the compiler).
- */
-export const CONTENTS_BOOKMARK_ID_BASE = 3_000_000;
-
-const CONTENTS_BOOKMARK = /^_Toc\d+$/;
-
-/**
- * Names and numbers the `_Toc` bookmarks docx.js put on the headings a
- * contents field lists, in document order: `_Toc1` with `w:id` 3000001, and on.
- *
- * docx.js takes both from a counter shared by the whole process, so the second
- * document written in a process had `_Toc6` where the first had `_Toc1`, and
- * the id it gave the first heading, 1, was the id of the first section's own
- * bookmark: two ranges sharing a `w:id`, which pairs starts with ends. Each
- * bookmark sits around its heading paragraph's content — its start after the
- * paragraph properties, its end the paragraph's last child — and is named by
- * the entry's hyperlink anchor and its `PAGEREF`, which follow it here.
- */
-export function renumberContentsBookmarks(body: unknown): void {
-  const names = new Map<string, string>();
-  const paragraphs = (element: unknown): void => {
-    const name = nameOf(element);
-    if (name === undefined || name === '_attr') return;
-    if (name !== 'w:p') {
-      childrenOf(element).forEach(paragraphs);
-      return;
-    }
-    const children = childrenOf(element);
-    for (const start of children) {
-      if (nameOf(start) !== 'w:bookmarkStart') continue;
-      const attributes = attributesOf(start);
-      const old = attributes?.['w:name'];
-      if (typeof old !== 'string' || !CONTENTS_BOOKMARK.test(old)) continue;
-      const ordinal = names.size + 1;
-      const renamed = `_Toc${ordinal}`;
-      const id = CONTENTS_BOOKMARK_ID_BASE + ordinal;
-      names.set(old, renamed);
-      const oldId = attributes!['w:id'];
-      attributes!['w:name'] = renamed;
-      attributes!['w:id'] = id;
-      const end = [...children]
-        .reverse()
-        .find(
-          (child) =>
-            nameOf(child) === 'w:bookmarkEnd' &&
-            String(attributesOf(child)?.['w:id']) === String(oldId)
-        );
-      if (end) attributesOf(end)!['w:id'] = id;
-    }
-  };
-  paragraphs(body);
-  if (names.size === 0) return;
-
-  const references = (element: unknown): void => {
-    const name = nameOf(element);
-    if (name === undefined) return;
-    if (name === 'w:hyperlink') {
-      const attributes = attributesOf(element);
-      const anchor = attributes?.['w:anchor'];
-      if (typeof anchor === 'string' && names.has(anchor))
-        attributes!['w:anchor'] = names.get(anchor);
-    }
-    if (name === 'w:instrText') {
-      const children = childrenOf(element);
-      children.forEach((child, index) => {
-        if (typeof child !== 'string') return;
-        children[index] = child.replace(
-          /\b(PAGEREF\s+)(_Toc\d+)\b/g,
-          (match, field: string, bookmark: string) =>
-            names.has(bookmark) ? `${field}${names.get(bookmark)}` : match
-        );
-      });
-      (element as Element)[name] = children;
-      return;
-    }
-    if (name === '_attr') return;
-    childrenOf(element).forEach(references);
-  };
-  references(body);
 }
 
 /** The attributes of a formatted element, if it has any. */

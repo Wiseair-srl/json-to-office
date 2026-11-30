@@ -50,7 +50,6 @@ import {
   normalizeDocxCaseBuffer,
   resolveGenerationDate,
 } from '../../utils/packageDocument';
-import { fixFloatingImageIdsInBuffer } from '../../utils/fixFloatingImageIds';
 import type { DocxRenderOptions, DocxRenderer, DocxRendererId } from '../types';
 import type { EmbeddedFontFace } from '@json-to-office/shared';
 import {
@@ -62,6 +61,7 @@ import {
   runOptions,
   type EmitResources,
   type ImageRunFactory,
+  bookmarkId,
 } from './emit';
 import { docxSubpath } from './docxSubpath';
 import { checkFormula, loadDocxMath } from './math';
@@ -175,10 +175,9 @@ export function createDocxJsRenderer(): DocxRenderer {
         renderOptions?.embeddedFonts
       );
       const packed = (await Packer.toBuffer(document)) as Buffer;
-      const fixed = fixFloatingImageIdsInBuffer(packed);
       const repaired = markers
-        ? repairDrawingGroupsInBuffer(fixed, markers)
-        : fixed;
+        ? repairDrawingGroupsInBuffer(packed, markers)
+        : packed;
 
       if (renderOptions?.deterministic === false)
         return new Uint8Array(normalizeDocxCaseBuffer(repaired));
@@ -700,7 +699,7 @@ function sectionChildren(
 
   const out: (Paragraph | Table | TableOfContents)[] = [...blocks];
   if (bookmark?.opens) {
-    const start = new BookmarkStart(bookmark.name, bookmark.id);
+    const start = new BookmarkStart(bookmark.name, bookmarkId(bookmark.id));
     const first = out[0];
     if (first instanceof Paragraph) {
       // Ahead of the runs, so the range covers the paragraph's own text: a
@@ -712,7 +711,7 @@ function sectionChildren(
     }
   }
   if (bookmark?.closes) {
-    const end = new BookmarkEnd(bookmark.id);
+    const end = new BookmarkEnd(bookmarkId(bookmark.id));
     const last = out[out.length - 1];
     if (last instanceof Paragraph && !endsInFrame) {
       last.addChildElement(end);

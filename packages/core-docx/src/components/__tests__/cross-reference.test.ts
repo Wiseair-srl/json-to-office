@@ -368,9 +368,9 @@ describe('bookmark link ids', () => {
     expect(endIds.slice().sort()).toEqual(startIds.slice().sort());
   });
 
-  it('keeps content ids clear of the section bookmark range', async () => {
+  it('gives section and content bookmarks different ids', async () => {
     // A `section` component is what puts a `_Section_*` bookmark in the
-    // document, so both id ranges are present to compare.
+    // document, so both kinds are present to compare.
     const xml = await documentXml([
       {
         name: 'section',
@@ -384,8 +384,9 @@ describe('bookmark link ids', () => {
         (m) => [m[1], Number(m[2])]
       )
     );
-    expect(byName._Section_1).toBeLessThan(1_000_000);
-    expect(byName.alpha).toBeGreaterThan(2_000_000);
+    expect(byName._Section_1).toBeGreaterThan(0);
+    expect(byName.alpha).toBeGreaterThan(0);
+    expect(byName.alpha).not.toBe(byName._Section_1);
   });
 
   it('resolves :none against the bookmarked text', async () => {
