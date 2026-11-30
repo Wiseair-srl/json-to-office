@@ -1,5 +1,14 @@
 # @json-to-office/core-docx
 
+## 7.10.4
+
+### Patch Changes
+
+- d8cbc14: Keep the original error as `cause` when a custom component's render fails. The message is unchanged, but error trackers such as Sentry can now group failures by the error that actually happened instead of lumping them all under the generator's rethrow.
+- ca1f8bf: Bump docx to 9.16.2, which numbers drawings and bookmarks within each document as it packs, and drop the passes that renumbered them here. Documents from the default renderer number their bookmarks from 1. A bookmark named like a contents field's own (`_Toc1`) keeps its name.
+- Updated dependencies [ca1f8bf]
+  - @json-to-office/shared-docx@7.10.4
+
 ## 7.10.3
 
 ### Patch Changes
