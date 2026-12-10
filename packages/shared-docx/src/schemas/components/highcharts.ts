@@ -79,6 +79,18 @@ export const HighchartsPropsSchema = Type.Object({
       }
     )
   ),
+  // The chart is placed as an image in a paragraph of its own; these bind
+  // that paragraph to the page the way `image`, `chart` and `visual` do.
+  keepNext: Type.Optional(
+    Type.Boolean({
+      description: 'Keep paragraph with next paragraph on same page',
+    })
+  ),
+  keepLines: Type.Optional(
+    Type.Boolean({
+      description: 'Keep all lines of paragraph together on same page',
+    })
+  ),
 });
 
 export type HighchartsProps = Static<typeof HighchartsPropsSchema>;

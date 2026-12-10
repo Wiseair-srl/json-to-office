@@ -151,6 +151,82 @@ describe('highcharts components', () => {
     vi.unstubAllGlobals();
     expect(await mediaParts(buffer)).toHaveLength(1);
   }, 60_000);
+
+  /** The paragraph of `word/document.xml` that holds the chart's drawing. */
+  async function chartParagraph(buffer: Buffer): Promise<string> {
+    const zip = await JSZip.loadAsync(buffer);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const paragraph = (xml.match(/<w:p[ >].*?<\/w:p>/gs) ?? []).find((p) =>
+      p.includes('<w:drawing>')
+    );
+    if (!paragraph) throw new Error('no paragraph holds a drawing');
+    return paragraph;
+  }
+
+  const boundChart = (flags: Record<string, boolean>) => ({
+    name: 'docx',
+    props: {},
+    children: [
+      {
+        name: 'highcharts',
+        props: {
+          ...flags,
+          options: {
+            chart: { width: 400, height: 300 },
+            series: [{ type: 'column', data: [1, 2, 3] }],
+          },
+        },
+      },
+      { name: 'paragraph', props: { text: 'What the chart shows.' } },
+    ],
+  });
+
+  // A comment printed under a chart has to stay on the chart's page, which is
+  // the chart's paragraph to say. Validation stays on here: it is the path a
+  // caller takes by default, and the flags have to survive it.
+  it.each(['docxjs', 'office-open'] as const)(
+    'binds the chart to the paragraph after it under %s',
+    async (renderer) => {
+      stubExportServer();
+      const buffer = await generateBufferFromJson(
+        boundChart({ keepNext: true }) as never,
+        { renderer }
+      );
+      vi.unstubAllGlobals();
+
+      const paragraph = await chartParagraph(buffer);
+      expect(paragraph).toContain('<w:keepNext/>');
+      expect(paragraph).not.toContain('<w:keepLines/>');
+    },
+    60_000
+  );
+
+  it.each(['docxjs', 'office-open'] as const)(
+    'keeps the lines of the chart paragraph together under %s',
+    async (renderer) => {
+      stubExportServer();
+      const buffer = await generateBufferFromJson(
+        boundChart({ keepLines: true }) as never,
+        { renderer }
+      );
+      vi.unstubAllGlobals();
+
+      const paragraph = await chartParagraph(buffer);
+      expect(paragraph).toContain('<w:keepLines/>');
+      expect(paragraph).not.toContain('<w:keepNext/>');
+    },
+    60_000
+  );
+
+  it('leaves a chart that states no flag unbound', async () => {
+    stubExportServer();
+    const buffer = await generateBufferFromJson(boundChart({}) as never);
+    vi.unstubAllGlobals();
+
+    const paragraph = await chartParagraph(buffer);
+    expect(paragraph).not.toContain('<w:keepNext/>');
+    expect(paragraph).not.toContain('<w:keepLines/>');
+  }, 60_000);
 });
 
 describe('highcharts theme options end to end', () => {

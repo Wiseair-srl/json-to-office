@@ -339,6 +339,58 @@ describe('components/highcharts', { timeout: 30000 }, () => {
       });
     });
 
+    it('carries keepNext and keepLines to the image it becomes', async () => {
+      const document = await desugarExternals(
+        {
+          name: 'docx',
+          props: {},
+          children: [
+            {
+              name: 'highcharts',
+              props: {
+                keepNext: true,
+                keepLines: true,
+                options: {
+                  chart: { width: 400, height: 300 },
+                  series: [{ type: 'column', data: [1, 2, 3] }],
+                },
+              },
+            },
+            { name: 'paragraph', props: { text: 'What the chart shows.' } },
+          ],
+        },
+        { theme: createMockTheme() }
+      );
+
+      expect(document.children[0]).toEqual({
+        name: 'image',
+        props: expect.objectContaining({ keepNext: true, keepLines: true }),
+      });
+    });
+
+    it('carries a keep flag set to false as written', async () => {
+      const props = await renderChartToImageProps(
+        {
+          keepNext: false,
+          options: { chart: { width: 400, height: 300 } },
+        } as never,
+        createMockTheme()
+      );
+
+      expect(props.keepNext).toBe(false);
+      expect(props).not.toHaveProperty('keepLines');
+    });
+
+    it('writes no keep flag for a chart that states none', async () => {
+      const props = await renderChartToImageProps(
+        { options: { chart: { width: 400, height: 300 } } } as never,
+        createMockTheme()
+      );
+
+      expect(props).not.toHaveProperty('keepNext');
+      expect(props).not.toHaveProperty('keepLines');
+    });
+
     it('should handle empty chart options', async () => {
       const component = {
         name: 'highcharts' as const,
