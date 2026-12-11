@@ -449,6 +449,9 @@ export function resolveChartRequest(
  * `height` on the component replaces the chart's own canvas size outright,
  * rather than merging with it — stating one and inheriting the other would
  * distort the chart.
+ *
+ * `keepNext` and `keepLines` pass through as written: they are paragraph
+ * controls, and the image's paragraph is the only one a chart has.
  */
 export async function renderChartToImageProps(
   props: HighchartsProps,
@@ -481,5 +484,7 @@ export async function renderChartToImageProps(
     width: hasConfigDimensions ? config.width : chart.width,
     height: hasConfigDimensions ? config.height : chart.height,
     alignment: 'center',
+    ...(config.keepNext !== undefined ? { keepNext: config.keepNext } : {}),
+    ...(config.keepLines !== undefined ? { keepLines: config.keepLines } : {}),
   };
 }
