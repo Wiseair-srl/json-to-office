@@ -436,9 +436,13 @@ jobs:
       && needs.conformance.result == 'success'
       && (needs.preview.result == 'success' || needs.preview.result == 'skipped')
     runs-on: ubuntu-latest
+    # npm publishes through trusted publishing: every package trusts this
+    # workflow file (`ci.yml`) in this repository, and the job proves who it is
+    # with a GitHub OIDC token, so no npm token is stored here to expire.
     permissions:
       contents: write
       pull-requests: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -446,11 +450,17 @@ jobs:
 
       - uses: pnpm/action-setup@v4
 
+      # No `registry-url`: it writes an `.npmrc` that authenticates with
+      # `NODE_AUTH_TOKEN`, and a token there is what trusted publishing
+      # replaces.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          registry-url: https://registry.npmjs.org
+
+      # `pnpm publish` hands the tarball to the npm CLI, and npm exchanges the
+      # OIDC token only from 11.5.1; Node 22 ships npm 10.
+      - run: npm install -g npm@^11.5.1
 
       - run: pnpm install --frozen-lockfile
 
@@ -463,4 +473,3 @@ jobs:
           commit: 'chore: version packages'
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
