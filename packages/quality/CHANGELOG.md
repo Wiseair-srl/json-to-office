@@ -1,5 +1,11 @@
 # @json-to-office/quality
 
+## 7.10.6
+
+### Patch Changes
+
+- 1d7f720: Publish through npm trusted publishing. No code change: this release is built and published by the repository's release workflow with an OIDC token instead of a stored npm token, and carries npm provenance.
+
 ## 7.2.0
 
 ### Minor Changes

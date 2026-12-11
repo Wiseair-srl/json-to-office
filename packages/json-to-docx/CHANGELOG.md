@@ -1,5 +1,13 @@
 # @json-to-office/json-to-docx
 
+## 7.10.6
+
+### Patch Changes
+
+- 1d7f720: Publish through npm trusted publishing. No code change: this release is built and published by the repository's release workflow with an OIDC token instead of a stored npm token, and carries npm provenance.
+- Updated dependencies [1d7f720]
+  - @json-to-office/shared@7.10.6
+
 ## 7.10.4
 
 ### Patch Changes

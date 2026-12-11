@@ -1,6 +1,6 @@
 {
   "name": "@json-to-office/core-pptx",
-  "version": "7.10.4",
+  "version": "7.10.6",
   "description": "Core PPTX presentation generation engine",
   "type": "module",
   "main": "dist/index.js",
