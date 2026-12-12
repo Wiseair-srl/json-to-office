@@ -18,9 +18,13 @@ async function writeClipboard(text: string): Promise<void> {
   area.style.position = "fixed";
   area.style.opacity = "0";
   document.body.appendChild(area);
-  area.select();
-  document.execCommand("copy");
-  document.body.removeChild(area);
+  try {
+    area.select();
+    // `execCommand` reports a refused copy by returning false, not by throwing.
+    if (!document.execCommand("copy")) throw new Error("Copy command was refused");
+  } finally {
+    document.body.removeChild(area);
+  }
 }
 
 async function copy(): Promise<void> {
