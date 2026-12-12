@@ -28,6 +28,8 @@ const reducedMotion = ref(false);
  * editor itself is hidden from it, so that keystrokes are not read out.
  */
 const settled = ref(scenarios.docx.initial);
+/** Which edit `settled` is the result of; -1 for the empty document. */
+const settledStep = ref(-1);
 const doc = shallowRef<unknown>(JSON.parse(text.value));
 
 watch(text, (value) => {
@@ -97,6 +99,7 @@ async function play(next: Format, from: number, reset: boolean): Promise<void> {
     caret.value = text.value.length;
     step.value = from - 1;
     settled.value = text.value;
+    settledStep.value = from - 1;
     await wait(700);
     if (id !== run) return;
   }
@@ -104,6 +107,7 @@ async function play(next: Format, from: number, reset: boolean): Promise<void> {
     step.value = i;
     if (!(await edit(script.steps[i]!.text, id))) return;
     settled.value = text.value;
+    settledStep.value = i;
     await wait(1500);
     if (id !== run) return;
   }
@@ -144,6 +148,7 @@ function show(next: Format, index: number): void {
   caret.value = change.start + change.inserted.length;
   step.value = index;
   settled.value = after;
+  settledStep.value = index;
 }
 
 function select(next: Format): void {
@@ -341,7 +346,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="jh-sr">
           <p>
-            {{ scenario.input }}, {{ step >= 0 ? `after “${scenario.steps[step]!.label}”` : 'empty' }}:
+            {{ scenario.input }}, {{ settledStep >= 0 ? `after “${scenario.steps[settledStep]!.label}”` : 'empty' }}:
           </p>
           <pre>{{ settled }}</pre>
         </div>
