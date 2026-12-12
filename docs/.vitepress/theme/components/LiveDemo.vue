@@ -30,14 +30,26 @@ const reducedMotion = ref(false);
 const settled = ref(scenarios.docx.initial);
 /** Which edit `settled` is the result of; -1 for the empty document. */
 const settledStep = ref(-1);
+/** Set when playback paused mid-edit: `settled` is then what the preview shows. */
+const partial = ref(false);
+/** The last text that parsed, which is the document the preview is showing. */
+let valid = text.value;
 const doc = shallowRef<unknown>(JSON.parse(text.value));
 
 watch(text, (value) => {
   try {
     doc.value = JSON.parse(value);
+    valid = value;
   } catch {
     // Mid-edit: the output keeps showing the last document that parsed.
   }
+});
+
+const described = computed(() => {
+  if (partial.value) return `partway through “${scenario.value.steps[step.value]!.label}”`;
+  return settledStep.value >= 0
+    ? `after “${scenario.value.steps[settledStep.value]!.label}”`
+    : 'empty';
 });
 
 /* ── Typing ───────────────────────────────────────────────────────────── */
@@ -100,6 +112,7 @@ async function play(next: Format, from: number, reset: boolean): Promise<void> {
     step.value = from - 1;
     settled.value = text.value;
     settledStep.value = from - 1;
+    partial.value = false;
     await wait(700);
     if (id !== run) return;
   }
@@ -108,6 +121,7 @@ async function play(next: Format, from: number, reset: boolean): Promise<void> {
     if (!(await edit(script.steps[i]!.text, id))) return;
     settled.value = text.value;
     settledStep.value = i;
+    partial.value = false;
     await wait(1500);
     if (id !== run) return;
   }
@@ -119,6 +133,14 @@ async function play(next: Format, from: number, reset: boolean): Promise<void> {
 function stop(): void {
   sentinel?.disconnect();
   run++;
+  // Paused mid-edit, the preview may be ahead of the last finished edit:
+  // describe what it shows, and say that the edit is not finished.
+  if (playing.value && valid !== settled.value) {
+    settled.value = valid;
+    // Caught on its last keystroke, the edit is as good as finished.
+    partial.value = valid !== scenario.value.steps[step.value]?.text;
+    if (!partial.value) settledStep.value = step.value;
+  }
   playing.value = false;
 }
 
@@ -149,6 +171,7 @@ function show(next: Format, index: number): void {
   step.value = index;
   settled.value = after;
   settledStep.value = index;
+  partial.value = false;
 }
 
 function select(next: Format): void {
@@ -346,7 +369,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="jh-sr">
           <p>
-            {{ scenario.input }}, {{ settledStep >= 0 ? `after “${scenario.steps[settledStep]!.label}”` : 'empty' }}:
+            {{ scenario.input }}, {{ described }}:
           </p>
           <pre>{{ settled }}</pre>
         </div>
