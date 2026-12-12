@@ -21,6 +21,13 @@ const text = ref(scenarios.docx.initial);
 const caret = ref(text.value.length);
 const step = ref(-1);
 const playing = ref(false);
+/** With reduced motion, nothing types: the demo moves one whole edit at a time. */
+const reducedMotion = ref(false);
+/**
+ * The document as of the last finished edit, for assistive technology. The
+ * editor itself is hidden from it, so that keystrokes are not read out.
+ */
+const settled = ref(scenarios.docx.initial);
 const doc = shallowRef<unknown>(JSON.parse(text.value));
 
 watch(text, (value) => {
@@ -89,12 +96,14 @@ async function play(next: Format, from: number, reset: boolean): Promise<void> {
     text.value = from > 0 ? script.steps[from - 1]!.text : script.initial;
     caret.value = text.value.length;
     step.value = from - 1;
+    settled.value = text.value;
     await wait(700);
     if (id !== run) return;
   }
   for (let i = from; i < script.steps.length; i++) {
     step.value = i;
     if (!(await edit(script.steps[i]!.text, id))) return;
+    settled.value = text.value;
     await wait(1500);
     if (id !== run) return;
   }
@@ -109,7 +118,15 @@ function stop(): void {
   playing.value = false;
 }
 
+/** Reduced motion's Play: the next edit, whole, then on to the other format. */
+function advance(): void {
+  const next = step.value + 1;
+  if (next < scenario.value.steps.length) return show(format.value, next);
+  show(format.value === 'docx' ? 'pptx' : 'docx', 0);
+}
+
 function toggle(): void {
+  if (reducedMotion.value) return advance();
   if (playing.value) return stop();
   const done = step.value >= scenario.value.steps.length - 1 && text.value === scenario.value.steps.at(-1)!.text;
   // Resuming types on from wherever the text was left.
@@ -126,10 +143,11 @@ function show(next: Format, index: number): void {
   text.value = after;
   caret.value = change.start + change.inserted.length;
   step.value = index;
+  settled.value = after;
 }
 
 function select(next: Format): void {
-  if (reducedMotion) return show(next, scenarios[next].steps.length - 1);
+  if (reducedMotion.value) return show(next, scenarios[next].steps.length - 1);
   void play(next, 0, true);
 }
 
@@ -212,12 +230,11 @@ const tip = computed(() => {
 
 /* ── Lifecycle ────────────────────────────────────────────────────────── */
 
-let reducedMotion = false;
 let observer: ResizeObserver | undefined;
 let sentinel: IntersectionObserver | undefined;
 
 onMounted(() => {
-  reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  reducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   if (editor.value) {
     observer = new ResizeObserver(([entry]) => {
@@ -227,7 +244,7 @@ onMounted(() => {
     observer.observe(editor.value);
   }
 
-  if (reducedMotion) {
+  if (reducedMotion.value) {
     show('docx', scenarios.docx.steps.length - 1);
     return;
   }
@@ -273,10 +290,10 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="jh-demo-ctl"
-          :aria-label="playing ? 'Pause the demo' : 'Play the demo'"
+          :aria-label="reducedMotion ? 'Show the next edit' : playing ? 'Pause the demo' : 'Play the demo'"
           @click="toggle"
         >
-          {{ playing ? 'pause' : 'play' }}
+          {{ reducedMotion ? 'next' : playing ? 'pause' : 'play' }}
         </button>
       </p>
     </div>
@@ -321,6 +338,12 @@ onBeforeUnmount(() => {
             </li>
           </ol>
         </div>
+        </div>
+        <div class="jh-sr">
+          <p>
+            {{ scenario.input }}, {{ step >= 0 ? `after “${scenario.steps[step]!.label}”` : 'empty' }}:
+          </p>
+          <pre>{{ settled }}</pre>
         </div>
       </figure>
 
