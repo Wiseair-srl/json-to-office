@@ -1,0 +1,1402 @@
+/**
+ * Landing page (docs/index.md → <HomeLanding />).
+ *
+ * One rule carries the identity: there are exactly two accents, and they are
+ * semantic. Blue is a Word document (docx), orange is a PowerPoint deck
+ * (pptx). Anything on the page that belongs to a format carries its colour as
+ * a marker, a rule or a label; nothing else is coloured. Every class is
+ * prefixed `jh-` and every rule is scoped under `.jh`, so no other page
+ * changes.
+ */
+
+:root {
+  --jh-docx: #2563eb;
+  --jh-pptx: #c2410c;
+  --jh-docx-tint: rgba(37, 99, 235, 0.06);
+  --jh-pptx-tint: rgba(194, 65, 12, 0.06);
+  --jh-mono:
+    'Geist Mono Variable', ui-monospace, SFMono-Regular, 'SF Mono', Menlo,
+    Consolas, 'Liberation Mono', monospace;
+  --jh-rule: var(--vp-c-divider);
+  --jh-rule-strong: var(--vp-c-border);
+}
+
+.dark {
+  --jh-docx: #60a5fa;
+  --jh-pptx: #fb923c;
+  --jh-docx-tint: rgba(96, 165, 250, 0.07);
+  --jh-pptx-tint: rgba(251, 146, 60, 0.07);
+}
+
+/* ── Frame ────────────────────────────────────────────────────────────── */
+
+.jh {
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 0 24px 96px;
+  color: var(--vp-c-text-1);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+@media (min-width: 768px) {
+  .jh {
+    padding: 0 32px 128px;
+  }
+}
+
+.jh code {
+  font-family: var(--jh-mono);
+  font-size: 0.875em;
+}
+
+.jh-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.jh :focus-visible {
+  outline: 2px solid var(--vp-c-text-1);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* ── Shared type ──────────────────────────────────────────────────────── */
+
+.jh-link {
+  color: var(--vp-c-text-1);
+  text-decoration: underline;
+  text-decoration-color: var(--jh-rule-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 0.2s;
+}
+
+.jh-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.jh-link--strong {
+  font-weight: 600;
+}
+
+.jh-eyebrow {
+  margin: 0 0 14px;
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--vp-c-text-2);
+}
+
+.jh-h2 {
+  margin: 0;
+  font-size: clamp(26px, 20px + 1.6vw, 34px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--vp-c-text-1);
+}
+
+.jh-h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--vp-c-text-1);
+}
+
+.jh-lede {
+  margin: 14px 0 0;
+  max-width: 40em;
+  font-size: 17px;
+  color: var(--vp-c-text-2);
+}
+
+.jh-section {
+  margin-top: 96px;
+  padding-top: 32px;
+  border-top: 1px solid var(--jh-rule);
+}
+
+@media (min-width: 960px) {
+  .jh-section {
+    margin-top: 128px;
+  }
+}
+
+.jh-head {
+  margin-bottom: 40px;
+}
+
+.jh-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 28px 0 0;
+  font-size: 15px;
+}
+
+/* ── Plane mark and tags ──────────────────────────────────────────────── */
+
+.jh-mark {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 12px;
+  vertical-align: -0.05em;
+  color: var(--vp-c-text-3);
+}
+
+.jh-mark rect {
+  fill: currentColor;
+  fill-opacity: 0;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+
+.jh-mark--docx {
+  color: var(--jh-docx);
+}
+
+.jh-mark--pptx {
+  color: var(--jh-pptx);
+}
+
+.jh-mark--docx rect,
+.jh-mark--pptx rect {
+  fill-opacity: 0.25;
+}
+
+.jh-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--vp-c-text-2);
+}
+
+.jh-tag--docx {
+  color: var(--jh-docx);
+}
+
+.jh-tag--pptx {
+  color: var(--jh-pptx);
+}
+
+/* ── 1 · Hero ─────────────────────────────────────────────────────────── */
+
+.jh-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 48px;
+  padding-top: 56px;
+}
+
+@media (min-width: 960px) {
+  .jh-hero {
+    gap: 64px;
+    padding-top: 80px;
+  }
+}
+
+.jh-wordmark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 28px;
+  font-family: var(--jh-mono);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--vp-c-text-1);
+}
+
+.jh-wordmark-sub {
+  font-weight: 400;
+  color: var(--vp-c-text-2);
+}
+
+.jh-wordmark-mark {
+  width: 20px;
+  height: 20px;
+}
+
+.jh-wordmark-mark rect {
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  fill-opacity: 0.2;
+}
+
+.jh-wordmark-docx {
+  fill: var(--jh-docx);
+  stroke: var(--jh-docx);
+}
+
+.jh-wordmark-pptx {
+  fill: var(--jh-pptx);
+  stroke: var(--jh-pptx);
+}
+
+.jh-hero-title {
+  margin: 0;
+  max-width: 16em;
+  font-size: clamp(34px, 22px + 3vw, 54px);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: var(--vp-c-text-1);
+}
+
+.jh-hero-tagline {
+  margin: 24px 0 0;
+  max-width: 34em;
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--vp-c-text-2);
+}
+
+.jh-hero-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 20px 0 0;
+  font-size: 15px;
+}
+
+/* Copyable command: the primary call to action. */
+
+.jh-cmd {
+  display: flex;
+  align-items: stretch;
+  max-width: 42em;
+  margin-top: 36px;
+  border: 1px solid var(--jh-rule-strong);
+  border-radius: 6px;
+  background: var(--vp-c-bg-soft);
+}
+
+.jh-cmd-text {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 13px 16px;
+  white-space: nowrap;
+  font-family: var(--jh-mono);
+  font-size: 14px !important;
+  line-height: 1.5;
+  color: var(--vp-c-text-1);
+  scrollbar-width: thin;
+}
+
+.jh-cmd-prompt {
+  color: var(--vp-c-text-3);
+  user-select: none;
+}
+
+.jh-cmd-copy {
+  flex: none;
+  min-width: 72px;
+  padding: 0 16px;
+  border-left: 1px solid var(--jh-rule-strong);
+  border-radius: 0 6px 6px 0;
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+
+.jh-cmd-copy:hover {
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-default-soft);
+}
+
+.jh-cmd-copy:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 480px) {
+  .jh-cmd-text {
+    padding: 12px;
+    font-size: 13px !important;
+  }
+
+  .jh-cmd-copy {
+    min-width: 60px;
+    padding: 0 10px;
+  }
+}
+
+/* ── 2 · One declaration, three callers ───────────────────────────────── */
+
+.jh-callers {
+  display: grid;
+  gap: 32px;
+}
+
+@media (min-width: 960px) {
+  .jh-callers {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 0;
+  }
+}
+
+.jh-code {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--jh-rule-strong);
+  border-radius: 6px;
+  background: var(--vp-c-bg-soft);
+}
+
+.jh-code-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--jh-rule);
+  border-top: 2px solid var(--jh-docx);
+  border-radius: 6px 6px 0 0;
+}
+
+.jh-code-path {
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+}
+
+.jh-code-pre {
+  margin: 0;
+  padding: 16px 0;
+  overflow-x: auto;
+  font-family: var(--jh-mono);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--vp-c-text-1);
+}
+
+.jh-code-pre code {
+  display: inline-block;
+  min-width: 100%;
+  font-size: inherit;
+}
+
+.jh-code-line {
+  display: block;
+  padding: 0 16px;
+  white-space: pre;
+}
+
+.jh-code-line--mark {
+  background: var(--vp-c-default-soft);
+  box-shadow: inset 2px 0 0 var(--vp-c-text-1);
+}
+
+.jh-tok-k {
+  font-weight: 600;
+}
+
+.jh-tok-s {
+  color: var(--vp-c-text-1);
+}
+
+.jh-tok-c {
+  color: var(--vp-c-text-3);
+}
+
+.jh-tok-key {
+  color: var(--vp-c-text-2);
+}
+
+
+.jh-caller-list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jh-caller {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px auto 1fr;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--jh-rule);
+}
+
+.jh-caller:last-child {
+  border-bottom: 1px solid var(--jh-rule);
+}
+
+.jh-caller p {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: 15px;
+  color: var(--vp-c-text-2);
+}
+
+.jh-caller p strong {
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.jh-caller-n {
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+}
+
+.jh-caller-key {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  font-weight: 600;
+}
+
+/* Desktop: a bracket from the declaration to its three callers. */
+@media (min-width: 960px) {
+  .jh-caller-list {
+    padding-left: 56px;
+  }
+
+  .jh-caller-list::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 28px;
+    border-top: 1px solid var(--jh-rule-strong);
+  }
+
+  .jh-caller::before,
+  .jh-caller::after {
+    content: "";
+    position: absolute;
+    left: -28px;
+    border-color: var(--jh-rule-strong);
+  }
+
+  /* tick */
+  .jh-caller::before {
+    top: 27px;
+    width: 22px;
+    border-top: 1px solid var(--jh-rule-strong);
+  }
+
+  /* spine */
+  .jh-caller::after {
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid var(--jh-rule-strong);
+  }
+
+  .jh-caller:first-child::after {
+    top: 27px;
+  }
+
+  .jh-caller:last-child::after {
+    bottom: auto;
+    height: 28px;
+  }
+}
+
+/* ── 3 · Two planes ───────────────────────────────────────────────────── */
+
+.jh-formats {
+  border-top: 1px solid var(--jh-rule);
+}
+
+.jh-format {
+  display: grid;
+  gap: 20px;
+  padding: 28px 0 28px 20px;
+  border-bottom: 1px solid var(--jh-rule);
+  box-shadow: inset 3px 0 0 var(--jh-format);
+}
+
+.jh-format--docx {
+  --jh-format: var(--jh-docx);
+}
+
+.jh-format--pptx {
+  --jh-format: var(--jh-pptx);
+}
+
+@media (min-width: 960px) {
+  .jh-format {
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 40px;
+    padding-left: 28px;
+  }
+}
+
+.jh-format-head {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.jh-format-head .jh-h3 {
+  font-size: 22px;
+  letter-spacing: -0.015em;
+}
+
+.jh-format-id {
+  font-size: 12px !important;
+  color: var(--vp-c-text-2);
+  overflow-wrap: anywhere;
+}
+
+.jh-facts {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .jh-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px;
+  }
+}
+
+.jh-facts dt {
+  margin-bottom: 4px;
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+}
+
+.jh-facts dd {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--vp-c-text-1);
+}
+
+.jh-formats-close {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 22px 0 22px 20px;
+  border-bottom: 1px solid var(--jh-rule);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--vp-c-text-1);
+}
+
+@media (min-width: 960px) {
+  .jh-formats-close {
+    padding-left: 28px;
+  }
+}
+/* ── 5 · Guarantees ledger ────────────────────────────────────────────── */
+
+.jh-ledger {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--jh-rule-strong);
+}
+
+.jh-ledger-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px 12px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--jh-rule);
+}
+
+.jh-ledger-row > :not(.jh-ledger-n) {
+  grid-column: 2;
+}
+
+@media (min-width: 960px) {
+  .jh-ledger-row {
+    grid-template-columns: 56px 260px minmax(0, 1fr) 220px;
+    gap: 0 32px;
+    align-items: baseline;
+  }
+
+  .jh-ledger-row > :not(.jh-ledger-n) {
+    grid-column: auto;
+  }
+}
+
+.jh-ledger-n {
+  font-family: var(--jh-mono);
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+}
+
+.jh-ledger-claim {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.jh-ledger-planes {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0;
+}
+
+.jh-ledger-detail {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--vp-c-text-2);
+}
+
+.jh-ledger-evidence {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--vp-c-text-1);
+  text-decoration: none;
+}
+
+.jh-ledger-evidence > span:last-child {
+  text-decoration: underline;
+  text-decoration-color: var(--jh-rule-strong);
+  text-underline-offset: 4px;
+  transition: text-decoration-color 0.2s;
+}
+
+.jh-ledger-evidence:hover > span:last-child {
+  text-decoration-color: currentColor;
+}
+
+.jh-ledger-evidence-label {
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+}
+
+/* ── 6 · Reading paths ────────────────────────────────────────────────── */
+
+.jh-routes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--jh-rule-strong);
+}
+
+.jh-route {
+  display: grid;
+  gap: 6px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--jh-rule);
+}
+
+@media (min-width: 768px) {
+  .jh-route {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 32px;
+    align-items: baseline;
+  }
+}
+
+.jh-route-who {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.jh-route-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+}
+
+.jh-route-path li + li::before {
+  content: "→";
+  margin: 0 10px;
+  font-family: var(--jh-mono);
+  font-size: 13px;
+  color: var(--vp-c-text-3);
+}
+
+/* ── 7 · Provenance ───────────────────────────────────────────────────── */
+
+.jh-provenance {
+  max-width: 44em;
+  margin: 72px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--vp-c-text-2);
+}
+
+.jh-provenance .jh-link {
+  color: var(--vp-c-text-2);
+}
+
+.jh-provenance code {
+  font-size: 12px;
+}
+
+/* ── Hero demo ────────────────────────────────────────────────────────── */
+
+.jh-caller-code {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px !important;
+  color: var(--vp-c-text-2);
+  overflow-wrap: anywhere;
+}
+
+.jh-demo {
+  --jh-format: var(--jh-docx);
+  min-width: 0;
+}
+
+.jh-demo--pptx {
+  --jh-format: var(--jh-pptx);
+}
+
+.jh-demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--jh-rule-strong);
+}
+
+.jh-demo-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.jh-demo-tab,
+.jh-demo-ctl {
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.jh-demo-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: -1px;
+  padding: 10px 14px;
+  border-bottom: 2px solid transparent;
+}
+
+.jh-demo-tab:hover,
+.jh-demo-ctl:hover {
+  color: var(--vp-c-text-1);
+}
+
+.jh-demo-tab--on {
+  color: var(--jh-format);
+  border-bottom-color: var(--jh-format);
+}
+
+.jh-demo-tab--on:hover {
+  color: var(--jh-format);
+}
+
+.jh-demo-ctl {
+  padding: 10px 4px;
+}
+
+.jh-demo-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--jh-rule-strong);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  background: var(--vp-c-bg-soft);
+  overflow: hidden;
+}
+
+@media (min-width: 960px) {
+  .jh-demo-stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.jh-pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+}
+
+.jh-pane--out {
+  border-top: 1px solid var(--jh-rule-strong);
+  background: var(--vp-c-bg-alt);
+}
+
+@media (min-width: 960px) {
+  .jh-pane--out {
+    border-top: 0;
+    border-left: 1px solid var(--jh-rule-strong);
+  }
+}
+
+.jh-pane-cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--jh-rule);
+}
+
+.jh-pane-file {
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+}
+
+/* The editor: a fixed window that follows the caret. */
+
+.jh-ed {
+  height: 276px;
+  padding: 12px 0;
+  overflow: hidden;
+  font-family: var(--jh-mono);
+  font-size: 12.5px;
+  line-height: 21px;
+  color: var(--vp-c-text-1);
+}
+
+@media (min-width: 960px) {
+  .jh-ed {
+    height: 444px;
+  }
+}
+
+.jh-ed-scroll {
+  transition: transform 0.35s cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+.jh-ed-line {
+  height: 21px;
+  padding-right: 16px;
+  white-space: pre;
+}
+
+.jh-ed-line--on {
+  background: var(--vp-c-default-soft);
+  box-shadow: inset 2px 0 0 var(--jh-format);
+}
+
+.jh-ed-n {
+  display: inline-block;
+  width: 44px;
+  padding-right: 16px;
+  text-align: right;
+  color: var(--vp-c-text-3);
+  user-select: none;
+}
+
+.jh-ed-key {
+  color: var(--vp-c-text-2);
+}
+
+.jh-ed-pun {
+  color: var(--vp-c-text-3);
+}
+
+.jh-ed-caret {
+  display: inline-block;
+  width: 0;
+  height: 16px;
+  margin: 0 -1px;
+  border-left: 2px solid var(--jh-format);
+  vertical-align: -3px;
+}
+
+.jh-ed-caret--idle {
+  animation: jh-blink 1.1s steps(1) infinite;
+}
+
+@keyframes jh-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The output: a sheet, clipped by its pane. */
+
+.jh-out {
+  position: relative;
+  height: 300px;
+  overflow: hidden;
+}
+
+@media (min-width: 960px) {
+  .jh-out {
+    height: 444px;
+  }
+}
+
+.jh-pg-wrap,
+.jh-sl-wrap {
+  container-type: inline-size;
+  height: 100%;
+  padding: 28px 28px 0;
+}
+
+.jh-sl-wrap {
+  display: grid;
+  align-content: center;
+  padding-bottom: 28px;
+}
+
+.jh-pg,
+.jh-sl {
+  background: var(--p-bg, #fff);
+  color: var(--p-ink);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 12px 32px -12px rgba(0, 0, 0, 0.35);
+  transition:
+    background-color 0.5s,
+    color 0.5s;
+}
+
+/* Page: one inch is a sixth of the sheet's width, so type stays legible. */
+.jh-pg {
+  --pt: calc(100cqw / 5 / 72);
+  min-height: 100%;
+  padding: calc(var(--pt) * 40) calc(var(--pt) * 40);
+  font-family: var(--p-body-font);
+  font-size: calc(var(--pt) * var(--p-body));
+  line-height: 1.5;
+}
+
+.jh-pg-in,
+.jh-sl-in {
+  animation: jh-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes jh-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.jh-pg-heading {
+  margin: 0 0 calc(var(--pt) * 10);
+  padding-bottom: calc(var(--pt) * 6);
+  border-bottom: 1px solid var(--p-rule);
+  font-family: var(--p-head-font);
+  font-size: calc(var(--pt) * var(--p-h1));
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: var(--p-track);
+  color: var(--p-heading);
+  transition:
+    color 0.5s,
+    font-size 0.5s,
+    letter-spacing 0.5s,
+    border-color 0.5s;
+}
+
+.jh-pg-heading--2 {
+  font-size: calc(var(--pt) * var(--p-h1) * 0.82);
+  border-bottom: 0;
+}
+
+.jh-pg-heading--3,
+.jh-pg-heading--4,
+.jh-pg-heading--5,
+.jh-pg-heading--6 {
+  font-size: calc(var(--pt) * var(--p-h1) * 0.7);
+  border-bottom: 0;
+}
+
+.jh-pg-p,
+.jh-pg-list {
+  margin: 0 0 calc(var(--pt) * 10);
+}
+
+.jh-pg-list {
+  padding-left: 1.6em;
+  list-style: disc;
+}
+
+.jh-pg-columns {
+  display: grid;
+  gap: calc(var(--pt) * 18);
+  margin: calc(var(--pt) * 18) 0 calc(var(--pt) * 10);
+}
+
+.jh-pg-stat-n {
+  font-family: var(--p-head-font);
+  font-size: calc(var(--pt) * 24);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--p-stat);
+  transition: color 0.5s;
+}
+
+.jh-pg-stat-d {
+  margin-top: calc(var(--pt) * 6);
+  color: var(--p-muted);
+}
+
+/* Slide: laid out on the document's own grid, half an inch in from the edge. */
+.jh-sl {
+  --in: calc(100cqw / var(--sl-w));
+  --pt: calc(var(--in) / 72);
+  display: grid;
+  gap: calc(var(--in) * 0.2);
+  width: 100%;
+  padding: calc(var(--in) * 0.5);
+  font-family: var(--p-body-font);
+  font-size: calc(var(--pt) * 14);
+  line-height: 1.25;
+}
+
+.jh-sl-text,
+.jh-sl-cell {
+  min-width: 0;
+  min-height: 0;
+}
+
+.jh-sl-text {
+  overflow: hidden;
+  transition: color 0.5s;
+}
+
+.jh-sl-text--title {
+  align-self: center;
+  font-family: var(--p-head-font);
+  font-size: calc(var(--pt) * var(--p-title-size));
+  font-weight: 700;
+  text-align: var(--p-title-align);
+  color: var(--p-title);
+}
+
+.jh-sl-text--subtitle {
+  font-size: calc(var(--pt) * 18);
+  color: var(--p-muted);
+  text-align: var(--p-title-align);
+}
+
+.jh-sl-text--heading1,
+.jh-sl-text--heading2,
+.jh-sl-text--heading3 {
+  font-family: var(--p-head-font);
+  font-weight: 700;
+  color: var(--p-heading);
+}
+
+.jh-sl-text--heading1 {
+  font-size: calc(var(--pt) * 26);
+}
+
+.jh-sl-text--heading2 {
+  font-size: calc(var(--pt) * 22);
+}
+
+.jh-sl-text--heading3 {
+  font-size: calc(var(--pt) * 18);
+}
+
+.jh-sl-text--caption {
+  font-size: calc(var(--pt) * 10);
+  font-style: italic;
+  color: var(--p-muted);
+}
+
+.jh-ch {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: calc(var(--pt) * 4) calc(var(--pt) * 8);
+  height: 100%;
+  font-size: calc(var(--pt) * 16);
+  color: var(--p-muted);
+}
+
+.jh-ch-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  line-height: 1;
+  margin: -0.5em 0;
+}
+
+.jh-ch-plot {
+  position: relative;
+  border-bottom: 1px solid var(--p-muted);
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--p-grid) 0 1px,
+    transparent 1px 25%
+  );
+}
+
+.jh-ch-bars {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.jh-ch-group {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  height: 100%;
+}
+
+.jh-ch-bar {
+  flex: 0 1 46%;
+  transition:
+    height 0.5s cubic-bezier(0.3, 0, 0.2, 1),
+    background-color 0.5s;
+}
+
+.jh-ch-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.jh-ch-lines polyline {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.jh-ch-x {
+  grid-column: 2;
+  display: flex;
+}
+
+.jh-ch-x span {
+  flex: 1;
+  text-align: center;
+}
+
+.jh-ch-legend {
+  grid-column: 2;
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--pt) * 14);
+}
+
+.jh-ch-legend i {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.4em;
+}
+
+/* The step in progress: a tour popover pinned to the line being edited. */
+
+.jh-ed-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.jh-tip {
+  position: absolute;
+  right: 14px;
+  z-index: 1;
+  width: 216px;
+  padding: 12px 14px 12px;
+  border: 1px solid var(--jh-rule-strong);
+  border-radius: 10px;
+  background: var(--vp-c-bg-elv);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 14px 32px -10px rgba(0, 0, 0, 0.4);
+  transform: translateY(-100%);
+  transition: top 0.35s cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+.jh-tip--below {
+  transform: none;
+}
+
+.jh-tip-card {
+  animation: jh-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.jh-tip-label {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--vp-c-text-1);
+}
+
+.jh-tip-dots {
+  display: flex;
+  gap: 2px;
+  margin: 8px 0 0 -4px;
+  padding: 0;
+  list-style: none;
+}
+
+.jh-tip-dot {
+  display: block;
+  width: 24px;
+  height: 16px;
+  padding: 6px 4px;
+  background: var(--vp-c-text-3);
+  background-clip: content-box;
+  border-radius: 8px;
+  opacity: 0.45;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    background-color 0.2s;
+}
+
+.jh-tip-dot:hover {
+  opacity: 1;
+}
+
+.jh-tip-dot--done {
+  background-color: var(--jh-format);
+  opacity: 0.5;
+}
+
+.jh-tip-dot--on {
+  background-color: var(--jh-format);
+  opacity: 1;
+}
+
+.jh-demo-side {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 0;
+}
+
+.jh-demo-real {
+  white-space: nowrap;
+  font-family: var(--jh-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-2);
+  transition: color 0.2s;
+}
+
+.jh-demo-real:hover {
+  color: var(--vp-c-text-1);
+}
+
+@media (max-width: 639px) {
+  .jh-demo-real-pre {
+    display: none;
+  }
+
+  .jh-tip {
+    right: 10px;
+    width: 172px;
+    padding: 9px 11px;
+  }
+
+  .jh-tip-label {
+    font-size: 13px;
+  }
+
+  .jh-tip-dots {
+    margin-top: 4px;
+  }
+
+  .jh-tip-dot {
+    width: 20px;
+  }
+}
+
+/* Desktop: the whole demo sits in the first screen. The hero's copy goes on
+   one row, and the panes take whatever height the viewport has left. */
+@media (min-width: 960px) {
+  .jh-hero {
+    gap: 32px;
+    padding-top: 40px;
+  }
+
+  .jh-hero-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 56px;
+  }
+
+  .jh-wordmark {
+    margin-bottom: 16px;
+  }
+
+  .jh-hero-title {
+    font-size: clamp(34px, 18px + 2vw, 44px);
+  }
+
+  .jh-hero-tagline {
+    margin-top: 16px;
+    font-size: 17px;
+  }
+
+  .jh-hero-cta .jh-cmd {
+    margin-top: 0;
+  }
+
+  .jh-hero-cta .jh-cmd-text {
+    font-size: 13px !important;
+  }
+
+  .jh-ed,
+  .jh-out {
+    height: clamp(240px, 100svh - 445px, 460px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jh-pg-in,
+  .jh-sl-in,
+  .jh-tip-card,
+  .jh-ed-caret--idle {
+    animation: none;
+  }
+
+  .jh-ed-scroll,
+  .jh-tip,
+  .jh-ch-bar {
+    transition: none;
+  }
+}

@@ -14,7 +14,16 @@ export default defineConfig({
   // layering), not user documentation — keep them out of the published site.
   srcExclude: ['fonts.md', 'architecture/*.md'],
 
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
+    ['meta', { name: 'theme-color', content: '#2563eb' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'json-to-office' }],
+  ],
+
   themeConfig: {
+    logo: '/logo.svg',
+
     nav: [
       { text: 'Guide', link: '/guide/what-is-json-to-office' },
       {
