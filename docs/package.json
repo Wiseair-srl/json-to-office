@@ -9,6 +9,7 @@
     "docs:preview": "vitepress preview"
   },
   "devDependencies": {
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "vitepress": "^1.6.3"
   }
 }
