@@ -17,6 +17,7 @@ import {
   ImageRun,
   Packer,
   LineRuleType,
+  MultiplePagesType,
   Paragraph,
   type Run,
   Table,
@@ -229,6 +230,10 @@ export function buildDocument(
       updateFields: ir.settings.updateFields,
       ...(ir.settings.trackRevisions ? { trackRevisions: true } : {}),
     },
+    // Word's Page Setup > Multiple pages > Mirror margins (docx 9.18.0).
+    ...(ir.settings.mirrorMargins
+      ? { multiplePages: { type: MultiplePagesType.MIRROR_MARGINS } }
+      : {}),
     // A text's `\n` is a manual line break inside its paragraph, and Word
     // stretches the line before one across the whole width of a justified
     // paragraph — a two-word line spread edge to edge. `w:doNotExpandShiftReturn`

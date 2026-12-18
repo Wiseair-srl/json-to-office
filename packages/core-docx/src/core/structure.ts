@@ -23,6 +23,8 @@ export interface ProcessedDocument {
   themeName: string;
   /** Open the generated document in track-changes mode */
   trackRevisions?: boolean;
+  /** Mirror the margins of facing pages, for printing on both sides */
+  mirrorMargins?: boolean;
   /** Default document language (BCP-47) applied to docDefaults proofing */
   language?: string;
 }
@@ -153,6 +155,7 @@ export async function processResolvedDocument(
     theme: effectiveTheme,
     themeName,
     trackRevisions: document.props.trackRevisions,
+    mirrorMargins: document.props.mirrorMargins,
     language: document.props.language,
   };
 }

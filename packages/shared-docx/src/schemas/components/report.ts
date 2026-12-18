@@ -57,6 +57,12 @@ export const createReportPropsSchema = (_componentRef?: TSchema) =>
             'Open the document in track-changes mode: Word marks any further edits as revisions. Set automatically on redline documents produced by the diff engine',
         })
       ),
+      mirrorMargins: Type.Optional(
+        Type.Boolean({
+          description:
+            "Mirror the margins on facing pages, for a document printed on both sides of the paper: a page's `left` margin is then its inside margin, next to the binding, and `right` its outside one, and the `gutter` is on the inside too. Odd pages are right-hand pages. Applies to the whole document",
+        })
+      ),
       metadata: Type.Optional(
         Type.Object(
           {

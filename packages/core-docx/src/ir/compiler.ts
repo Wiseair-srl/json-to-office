@@ -421,6 +421,7 @@ export function compileDocument(
       ...(structure.language ? { language: structure.language } : {}),
       updateFields: true,
       trackRevisions: structure.trackRevisions === true,
+      ...(structure.mirrorMargins === true ? { mirrorMargins: true } : {}),
       ...(noProofWords(structure.theme)
         ? { noProofWords: noProofWords(structure.theme) }
         : {}),
