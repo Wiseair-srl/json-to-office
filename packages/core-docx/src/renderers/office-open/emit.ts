@@ -448,6 +448,12 @@ export function inlineChildren(
           'The office-open renderer cannot write an equation; render with docxjs.'
         );
 
+      case 'signatureLine':
+        // Undeclared capability, as `math` above.
+        throw new Error(
+          'The office-open renderer cannot write a signature line; render with docxjs.'
+        );
+
       default:
         assertNever(child, 'DocxIrInline');
     }

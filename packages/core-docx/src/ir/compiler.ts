@@ -1193,6 +1193,8 @@ function compileComponent(
       return compileDivider(component, scope);
     case 'equation':
       return compileEquation(component, scope);
+    case 'signature-line':
+      return compileSignatureLine(component, scope);
     case 'text-box':
       return compileTextBox(component, scope);
     case 'columns':
@@ -2336,6 +2338,80 @@ function compileEquation(
           beforeTwips: pointsToTwips(points(spacing.before)),
           afterTwips: pointsToTwips(points(spacing.after)),
         },
+      },
+    },
+  ];
+}
+
+/* ------------------------------------------------------------------ *
+ * Signature lines
+ * ------------------------------------------------------------------ */
+
+/**
+ * A signature line: a paragraph holding Word's own line for a digital
+ * signature and nothing else.
+ *
+ * The line is inline, at the one size Word gives a new one, so the paragraph
+ * is what places it: its alignment, and the space around it. An empty name or
+ * title is left out rather than written as an empty attribute, which Word
+ * would show as a line with nobody to sign it either way.
+ */
+function compileSignatureLine(
+  component: ComponentDefinition,
+  scope: ComponentScope
+): DocxIrBlock[] {
+  const { ctx, path } = scope;
+  const props = (component.props ?? {}) as Record<string, any>;
+  ctx.features.require('signature-lines', path);
+
+  const text = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.trim()
+      ? normalizeUnicodeText(value.trim())
+      : undefined;
+  const signer = text(props.signer);
+  const signerTitle = text(props.signerTitle);
+  const signerEmail = text(props.signerEmail);
+
+  const spacing = (props.spacing ?? {}) as { before?: number; after?: number };
+  const points = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const before = points(spacing.before);
+  const after = points(spacing.after);
+
+  return [
+    {
+      kind: 'paragraph',
+      id: scope.id,
+      path,
+      styleId: 'Normal',
+      children: [
+        {
+          kind: 'signatureLine',
+          ...(signer ? { signer } : {}),
+          ...(signerTitle ? { signerTitle } : {}),
+          ...(signerEmail ? { signerEmail } : {}),
+          ...(typeof props.showSignDate === 'boolean'
+            ? { showSignDate: props.showSignDate }
+            : {}),
+          ...(typeof props.allowComments === 'boolean'
+            ? { allowComments: props.allowComments }
+            : {}),
+        },
+      ],
+      formatting: {
+        alignment: compileAlignment(props.alignment ?? 'left')!,
+        ...(before !== undefined || after !== undefined
+          ? {
+              spacing: {
+                ...(before !== undefined
+                  ? { beforeTwips: pointsToTwips(before) }
+                  : {}),
+                ...(after !== undefined
+                  ? { afterTwips: pointsToTwips(after) }
+                  : {}),
+              },
+            }
+          : {}),
       },
     },
   ];

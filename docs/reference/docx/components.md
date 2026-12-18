@@ -4,25 +4,26 @@ The complete catalog of DOCX components: what each one does, every prop it accep
 
 ## Overview
 
-| Component                                     | Category               | Children allowed                                                                                                                      |
-| --------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| [`docx`](/reference/docx/document#docx-root)  | container              | `section` only                                                                                                                        |
-| [`section`](/reference/docx/document#section) | container              | heading, paragraph, image, statistic, table, list, toc, divider, equation, highcharts, chart, visual, columns, text-box, block, group |
-| [`columns`](#columns)                         | layout                 | same as section, minus `columns` (no nesting)                                                                                         |
-| [`text-box`](#text-box)                       | layout                 | same as section — the box is a one-cell table, so it holds a table, a columns, another text-box                                       |
-| [`heading`](#heading)                         | content                | —                                                                                                                                     |
-| [`paragraph`](#paragraph)                     | content                | —                                                                                                                                     |
-| [`image`](#image)                             | content                | —                                                                                                                                     |
-| [`statistic`](#statistic)                     | content                | —                                                                                                                                     |
-| [`table`](#table)                             | content                | — (a cell's `content` is text, or a `paragraph`, `image`, `visual` or `highcharts`)                                                   |
-| [`list`](#list)                               | content                | —                                                                                                                                     |
-| [`toc`](#toc)                                 | content                | —                                                                                                                                     |
-| [`divider`](#divider)                         | content                | —                                                                                                                                     |
-| [`equation`](#equation)                       | content                | — (`docxjs` only)                                                                                                                     |
-| [`highcharts`](#highcharts)                   | content                | —                                                                                                                                     |
-| [`chart`](#chart)                             | content                | —                                                                                                                                     |
-| [`visual`](#visual)                           | content                | —                                                                                                                                     |
-| [`text-space-after`](#text-space-after)       | legacy custom (opt-in) | —                                                                                                                                     |
+| Component                                     | Category               | Children allowed                                                                                                                                      |
+| --------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`docx`](/reference/docx/document#docx-root)  | container              | `section` only                                                                                                                                        |
+| [`section`](/reference/docx/document#section) | container              | heading, paragraph, image, statistic, table, list, toc, divider, equation, signature-line, highcharts, chart, visual, columns, text-box, block, group |
+| [`columns`](#columns)                         | layout                 | same as section, minus `columns` (no nesting)                                                                                                         |
+| [`text-box`](#text-box)                       | layout                 | same as section — the box is a one-cell table, so it holds a table, a columns, another text-box                                                       |
+| [`heading`](#heading)                         | content                | —                                                                                                                                                     |
+| [`paragraph`](#paragraph)                     | content                | —                                                                                                                                                     |
+| [`image`](#image)                             | content                | —                                                                                                                                                     |
+| [`statistic`](#statistic)                     | content                | —                                                                                                                                                     |
+| [`table`](#table)                             | content                | — (a cell's `content` is text, or a `paragraph`, `image`, `visual` or `highcharts`)                                                                   |
+| [`list`](#list)                               | content                | —                                                                                                                                                     |
+| [`toc`](#toc)                                 | content                | —                                                                                                                                                     |
+| [`divider`](#divider)                         | content                | —                                                                                                                                                     |
+| [`equation`](#equation)                       | content                | — (`docxjs` only)                                                                                                                                     |
+| [`signature-line`](#signature-line)           | content                | — (`docxjs` only)                                                                                                                                     |
+| [`highcharts`](#highcharts)                   | content                | —                                                                                                                                                     |
+| [`chart`](#chart)                             | content                | —                                                                                                                                                     |
+| [`visual`](#visual)                           | content                | —                                                                                                                                                     |
+| [`text-space-after`](#text-space-after)       | legacy custom (opt-in) | —                                                                                                                                                     |
 
 Every node is `{ name, props, children? }` plus optional `id` and `enabled` fields; `enabled: false` removes the node from the render. Custom plugin components (see [API reference](/reference/api)) are allowed as children of any container.
 
@@ -341,6 +342,46 @@ The LaTeX is converted by docx's own `latexToMath`, the function the `docxjs` re
 `\tag{1}` numbers an equation: Word 2016 and later put the number at the right margin, while LibreOffice — and so `jto_preview` — shows it after a `#`, as `#(1)`. A command the converter does not know, or an unbalanced brace, is refused by validation with `invalid_latex` (`E_INVALID_LATEX`) at `props/latex`, naming the character where it broke.
 
 Only the default `docxjs` renderer draws equations. `office-open` writes Office Math from a structure of its own and reads no LaTeX, so its schema has no `equation` and validation refuses any formula under it.
+
+## `signature-line`
+
+A line for someone to sign the document on with a digital signature: the object Word's **Insert → Signature Line** makes. It shows an X, the line, and the signer's name and title under it, at the one size Word gives a new line, 192 by 96 points. Every prop is optional; a bare `{ "name": "signature-line" }` is a line with nobody named under it.
+
+| Prop            | Type                                | Required | Default  | Description                                                           |
+| --------------- | ----------------------------------- | -------- | -------- | --------------------------------------------------------------------- |
+| `signer`        | `string`                            | no       | —        | Name of the person who is to sign, shown under the line               |
+| `signerTitle`   | `string`                            | no       | —        | Their title or role, shown under the name                             |
+| `signerEmail`   | `string`                            | no       | —        | Their email address; Word keeps it with the line and does not show it |
+| `showSignDate`  | `boolean`                           | no       | `true`   | Show the date of signing on the line once it is signed                |
+| `allowComments` | `boolean`                           | no       | `false`  | Let the signer add a comment when they sign                           |
+| `alignment`     | `'left'` \| `'center'` \| `'right'` | no       | `'left'` | Where the line sits across the measure                                |
+| `spacing`       | `{ before?, after? }` (points)      | no       | —        | Room above and below                                                  |
+
+```json
+{
+  "name": "columns",
+  "props": { "columns": 2 },
+  "children": [
+    {
+      "name": "signature-line",
+      "props": {
+        "signer": "Jane Doe",
+        "signerTitle": "Chief Executive Officer"
+      }
+    },
+    {
+      "name": "signature-line",
+      "props": { "signer": "Mario Rossi", "signerTitle": "Mobility Manager" }
+    }
+  ]
+}
+```
+
+The document is written unsigned. The signer signs it in Word for Windows with their own certificate, by double-clicking the line; Word then draws the signature on it. Word for Mac shows the line and keeps it on save, but has no command to sign it. LibreOffice, and so `jto_preview`, reads it as a signature line too. Printed, it is a place to sign by hand.
+
+The name and title under the line are part of a picture Word keeps in the document, set in Calibri: characters Calibri does not have, such as Chinese or Japanese, show as boxes until the line is signed. Every line gets an id derived from its place in the document, so the same document is the same bytes on every render.
+
+Only the default `docxjs` renderer draws signature lines. `office-open` has none, so its schema has no `signature-line` and validation refuses the component under it (`unsupported_renderer_feature`).
 
 ## `table`
 

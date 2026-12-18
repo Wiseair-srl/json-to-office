@@ -43,6 +43,8 @@ const DOCX_DESIGN_NOTES: DesignNotes = {
     'A rule separates what whitespace cannot; repeated dividers usually need better spacing.',
   equation:
     'Give a formula its own line only when the reader must stop on it; a short symbol belongs in the sentence as \\(…\\). Define every symbol in the prose around it.',
+  'signature-line':
+    'One line per person who signs, with their name and role under it; put two side by side in a columns component. It is a line for a digital signature in Word for Windows, and prints as a place to sign by hand.',
   block:
     'Use a definition from this document’s props.blocks. Copy reference definitions from jto://blocks into the document before invoking them; fill semantic slots and respect their budgets.',
   group:

@@ -105,6 +105,9 @@ function installedBackendVersion(): string | undefined {
  *   (`MathInput`) but reads no LaTeX, and the IR carries LaTeX. Declaring it
  *   means a LaTeX-to-`MathInput` translation tested against Word; until then
  *   an equation is refused by name rather than written as its source text.
+ * - `signature-lines` — `@office-open/docx` has no signature line: no
+ *   `o:signatureline` and no picture of one. A line is refused by name rather
+ *   than left out of a document somebody is meant to sign.
  * - `table-merged-cells`, `shading`, `rtl` — vocabulary the compiler does not
  *   require of any backend yet. Both adapters leave them out so the declared
  *   sets keep meaning "proven by a test". `borders` left that list when
