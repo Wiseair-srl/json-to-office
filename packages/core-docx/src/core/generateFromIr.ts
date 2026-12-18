@@ -28,6 +28,7 @@ import { desugarExternals } from './desugarExternals';
 import { loadImageResources } from './imageResources';
 import {
   compileDocument,
+  type BlockOrigins,
   type ImageOrigins,
   type UnsupportedComponent,
 } from '../ir/compiler';
@@ -124,6 +125,8 @@ export interface CompiledDocx {
   unsupported: UnsupportedComponent[];
   /** The standard-definition node each image in `ir` was lowered from. */
   imageOrigins: ImageOrigins;
+  /** The component and string each text paragraph of `ir` came from. */
+  blockOrigins: BlockOrigins;
   /**
    * The font faces `embed` mode writes into the package; empty in every other
    * mode. Kept beside the IR rather than in it: they are a resource of this
@@ -272,6 +275,7 @@ async function compileDocumentScoped(
     required: compiled.required,
     unsupported: compiled.unsupported,
     imageOrigins: compiled.imageOrigins,
+    blockOrigins: compiled.blockOrigins,
     embeddedFonts,
   };
 }
