@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  docx: 9.16.2
+  docx: 9.18.0
   typescript: 5.3.3
   eslint: 8.56.0
   prettier: 3.2.4
@@ -115,8 +115,8 @@ importers:
         specifier: 3.6.0
         version: 3.6.0
       docx:
-        specifier: 9.16.2
-        version: 9.16.2
+        specifier: 9.18.0
+        version: 9.18.0
       probe-image-size:
         specifier: 7.5.0
         version: 7.5.0
@@ -250,8 +250,8 @@ importers:
         specifier: workspace:^
         version: link:../shared-docx
       docx:
-        specifier: 9.16.2
-        version: 9.16.2
+        specifier: 9.18.0
+        version: 9.18.0
     devDependencies:
       '@types/node':
         specifier: 22.20.2
@@ -737,8 +737,8 @@ importers:
         specifier: 0.34.38
         version: 0.34.38
       docx:
-        specifier: 9.16.2
-        version: 9.16.2
+        specifier: 9.18.0
+        version: 9.18.0
     devDependencies:
       '@types/node':
         specifier: 22.20.2
@@ -3796,8 +3796,8 @@ packages:
     resolution: {integrity: sha512-yS+Q5i3hBf7GBkd4KG8a7eBNNWNGLTaEwwYWUijIYM7zrlYDM0BFXHjjPWlWZ1Rg7UaddZeIDmi9jF3HmqiQ2w==}
     engines: {node: '>=6.0.0'}
 
-  docx@9.16.2:
-    resolution: {integrity: sha512-fAfSwHxuZMad4f3c8A58mATZIv9SV4bm2rDBoFHvUaGdeT06SvJpLY0Q+eJAvCNCnIISQr1Hmu740y83WJa77w==}
+  docx@9.18.0:
+    resolution: {integrity: sha512-lApU3iQTEJhn1smZ7hKN5Jny4t6DXe55NOlociREr2qcBEHidUk0Z/nIi97yJqT1aUYpPpq1MFzwoFKNASd5Gg==}
     engines: {node: '>=16'}
 
   dom-helpers@5.2.1:
@@ -9184,7 +9184,7 @@ snapshots:
     dependencies:
       esutils: 2.0.3
 
-  docx@9.16.2:
+  docx@9.18.0:
     dependencies:
       '@types/node': 26.6.3
       fflate: 0.8.3
