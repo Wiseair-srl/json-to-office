@@ -54,6 +54,7 @@ const PROPLESS_OK = [
   'image',
   'text-box',
   'divider',
+  'signature-line',
 ] as const;
 // Props schemas that demand a field: omitting `props` omits that field too.
 const PROPS_REQUIRED = [

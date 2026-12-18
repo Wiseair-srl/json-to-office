@@ -67,6 +67,7 @@ const docx = {
   'drawing-groups': 'Grouped DrawingML shapes and pictures.',
   charts: 'Native charts with embedded workbooks.',
   math: 'Native Word equations from LaTeX.',
+  'signature-lines': "Word's lines for a digital signature.",
   toc: 'Table-of-contents fields.',
   'cached-toc': 'Pre-rendered table-of-contents entries.',
   fields: 'Arbitrary Word fields.',

@@ -280,3 +280,89 @@ describe('embedded font keys', () => {
     expect(out.readAsText('word/fontTable.xml')).toBe(fontTable);
   });
 });
+
+describe('signature line ids', () => {
+  const line = (shape: string, guid: string, signer: string) =>
+    `<w:r><w:pict><v:shape id="SignatureLine${shape}" type="#_x0000_t75" style="width:192pt;height:96pt">` +
+    '<v:imagedata r:id="rId7" o:title=""/><o:lock v:ext="edit" rotation="t"/>' +
+    `<o:signatureline v:ext="edit" id="{${guid}}" provid="{00000000-0000-0000-0000-000000000000}" o:suggestedsigner="${signer}" issignatureline="t"/>` +
+    '</v:shape></w:pict></w:r>';
+
+  const body = (lines: string[]) =>
+    `<w:document><w:body><w:p>${lines.join('')}</w:p></w:body></w:document>`;
+
+  const ids = (buffer: Buffer, part = 'word/document.xml') => {
+    const xml = new AdmZip(buffer).readAsText(part);
+    return {
+      shapes: [...xml.matchAll(/<v:shape id="([^"]+)"/g)].map((m) => m[1]),
+      guids: [
+        ...xml.matchAll(/<o:signatureline\b[^>]*\bid="\{([^}]+)\}"/g),
+      ].map((m) => m[1]),
+    };
+  };
+
+  it('gives two renders with different random ids the same bytes', () => {
+    const first = canonicalizeDocxBuffer(
+      pack({
+        'word/document.xml': body([
+          line('szz6cy8sq2wv', 'BF4D1F6D-3553-C20A-EDD5-359F27D61E91', 'Jane'),
+        ]),
+      })
+    );
+    const second = canonicalizeDocxBuffer(
+      pack({
+        'word/document.xml': body([
+          line('zjjfcjlal_t-', '114D4DD8-B6D3-E87B-F760-1DA533B94C5F', 'Jane'),
+        ]),
+      })
+    );
+    expect(first.equals(second)).toBe(true);
+
+    const { shapes, guids } = ids(first);
+    expect(shapes).toEqual(['SignatureLine1']);
+    expect(guids[0]).toMatch(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/);
+  });
+
+  it('keeps every line apart, the same signer twice and across parts', () => {
+    const out = canonicalizeDocxBuffer(
+      pack({
+        'word/document.xml': body([
+          line('a', '11111111-1111-1111-1111-111111111111', 'Jane'),
+          line('b', '22222222-2222-2222-2222-222222222222', 'Jane'),
+        ]),
+        'word/footer1.xml': body([
+          line('c', '33333333-3333-3333-3333-333333333333', 'Jane'),
+        ]),
+      })
+    );
+    const main = ids(out);
+    const footer = ids(out, 'word/footer1.xml');
+
+    expect([...main.shapes, ...footer.shapes]).toEqual([
+      'SignatureLine1',
+      'SignatureLine2',
+      'SignatureLine3',
+    ]);
+    expect(new Set([...main.guids, ...footer.guids]).size).toBe(3);
+  });
+
+  it('keeps the setup of each line, and any other shape, as written', () => {
+    const picture =
+      '<w:r><w:pict><v:shape id="_x0000_i1025" type="#_x0000_t75"><v:imagedata r:id="rId3"/></v:shape></w:pict></w:r>';
+    const xml = new AdmZip(
+      canonicalizeDocxBuffer(
+        pack({
+          'word/document.xml': body([
+            picture,
+            line('a', '11111111-1111-1111-1111-111111111111', 'Jane Doe'),
+          ]),
+        })
+      )
+    ).readAsText('word/document.xml');
+
+    expect(xml).toContain(picture);
+    expect(xml).toContain('o:suggestedsigner="Jane Doe"');
+    expect(xml).toContain('provid="{00000000-0000-0000-0000-000000000000}"');
+    expect(xml).toContain('<v:imagedata r:id="rId7" o:title=""/>');
+  });
+});

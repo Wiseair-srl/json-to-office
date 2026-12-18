@@ -455,6 +455,14 @@ function checkInline(inline: DocxIrInline, path: string, scope: Scope): void {
       }
       return;
 
+    case 'signatureLine':
+      for (const key of ['signer', 'signerTitle', 'signerEmail'] as const) {
+        if (inline[key] !== undefined && typeof inline[key] !== 'string') {
+          scope.add(`${path}.${key}`, 'expected a string');
+        }
+      }
+      return;
+
     case 'lineBreak':
     case 'pageBreak':
     case 'columnBreak':

@@ -472,7 +472,8 @@ export type DocxIrInline =
   | DocxIrShapeRun
   | DocxIrDrawingGroupRun
   | DocxIrChartRun
-  | DocxIrMathRun;
+  | DocxIrMathRun
+  | DocxIrSignatureLineRun;
 
 /**
  * A native text box: a shape holding paragraphs.
@@ -637,6 +638,28 @@ export interface DocxIrMathRun {
   latex: string;
   /** Present for display math; where the equation sits across the measure. */
   display?: { alignment: 'left' | 'center' | 'right' };
+}
+
+/**
+ * A signature line (`o:signatureline`): a line for a digital signature, drawn
+ * inline at the one size Word gives a new line, 192 by 96 points.
+ *
+ * The fields are those of Word's Signature Setup dialog. The picture Word
+ * shows until the line is signed is not here: it is derived from the signer
+ * and their title, and drawing it is the backend's.
+ */
+export interface DocxIrSignatureLineRun {
+  kind: 'signatureLine';
+  /** Shown under the line. */
+  signer?: string;
+  /** Shown under the signer's name. */
+  signerTitle?: string;
+  /** Kept with the line, not shown. */
+  signerEmail?: string;
+  /** Absent means Word's default, which shows the date of signing. */
+  showSignDate?: boolean;
+  /** Absent means Word's default, which takes no comment from the signer. */
+  allowComments?: boolean;
 }
 
 export interface DocxIrLineBreak {

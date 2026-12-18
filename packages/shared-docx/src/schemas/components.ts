@@ -34,6 +34,7 @@ export * from './components/list';
 export * from './components/toc';
 export * from './components/divider';
 export * from './components/equation';
+export * from './components/signature-line';
 export * from './components/text-box';
 
 // ============================================================================

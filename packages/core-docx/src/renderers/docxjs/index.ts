@@ -66,6 +66,7 @@ import {
 } from './emit';
 import { docxSubpath } from './docxSubpath';
 import { checkFormula, loadDocxMath } from './math';
+import { loadDocxSignatureLines } from './signatureLines';
 import {
   chooseMarkers,
   createDrawingGroupFactory,
@@ -95,7 +96,8 @@ const shapes = docxSubpath(
  * `drawing-groups` were backend gaps until docx 9.8.0; they are drawn through
  * `docx/charts` and `docx/shapes`, each imported at render time rather than
  * with the package (see `docxSubpath.ts`, #478). `math` is drawn the same way,
- * through `docx/math` (docx 9.15.1).
+ * through `docx/math` (docx 9.15.1), and `signature-lines` through
+ * `docx/signature-lines` (docx 9.18.0).
  */
 const DOCXJS_CAPABILITIES: ReadonlySet<DocxFeature> = new Set([
   'paragraphs',
@@ -111,6 +113,7 @@ const DOCXJS_CAPABILITIES: ReadonlySet<DocxFeature> = new Set([
   'svg-images',
   'charts',
   'math',
+  'signature-lines',
   'text-frames',
   'text-boxes',
   'drawing-groups',
@@ -144,6 +147,7 @@ export function createDocxJsRenderer(): DocxRenderer {
     ): Promise<Uint8Array> {
       await loadDocxCharts();
       await loadDocxMath();
+      await loadDocxSignatureLines();
       const prepared = await prepareImages(
         ir,
         renderOptions?.svgRasterFallback

@@ -72,6 +72,18 @@ export const DOCX_FEATURES = [
    * name rather than written as its source text.
    */
   'math',
+  /**
+   * Word's signature line: a line to sign the document on with a digital
+   * signature.
+   *
+   * A feature of its own because it is not a drawing a backend has for free
+   * with images: it is VML (`v:shape` holding `o:signatureline`) with a
+   * picture of the unsigned line, an Enhanced Metafile, that the backend has
+   * to draw as Word does. docx.js has it through `docx/signature-lines`
+   * (docx 9.18.0). `@office-open/docx` has none, so a line there is refused by
+   * name rather than left out of an agreement.
+   */
+  'signature-lines',
   /** A table-of-contents field. */
   'toc',
   /** TOC entries baked in so an unrefreshed reader still shows them. */

@@ -78,6 +78,7 @@ export const paragraphChild = (part: BookmarkStart | BookmarkEnd) =>
 export const bookmarkId = (id: number): number => -id;
 import { emitChart } from './charts';
 import { emitMath } from './math';
+import { emitSignatureLine } from './signatureLines';
 import type {
   DocxIrBlock,
   DocxIrBorder,
@@ -445,6 +446,15 @@ export function inlineChildren(
         const pending = breakOption();
         if (pending.break) out.push(new TextRun(pending));
         out.push(emitMath(child));
+        break;
+      }
+
+      case 'signatureLine': {
+        // A break before a signature line rides on a run of its own, as
+        // before an image: the line's run holds its picture and nothing else.
+        const pending = breakOption();
+        if (pending.break) out.push(new TextRun(pending));
+        out.push(emitSignatureLine(child));
         break;
       }
 

@@ -103,6 +103,18 @@ export function collectDocxRendererErrors(data: unknown): ValidationError[] {
       }
     }
 
+    // `office-open` has no signature line: the component is refused where it
+    // stands rather than left out of a document somebody is meant to sign.
+    if (isOfficeOpen && object.name === 'signature-line') {
+      errors.push({
+        path,
+        message:
+          'The "office-open" renderer does not draw signature lines; render with "docxjs".',
+        code: 'unsupported_renderer_feature',
+      });
+      return;
+    }
+
     if (object.name === 'visual') {
       collectVisualErrors(object, `${path}`, errors);
       // A visual holds slide or drawing elements, never docx components: a

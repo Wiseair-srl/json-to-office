@@ -38,6 +38,7 @@ import { ListPropsSchema } from './components/list';
 import { TocPropsSchema } from './components/toc';
 import { DividerPropsSchema } from './components/divider';
 import { EquationPropsSchema } from './components/equation';
+import { SignatureLinePropsSchema } from './components/signature-line';
 import { HighchartsPropsSchema } from './components/highcharts';
 import { ChartPropsSchema } from './components/chart';
 import { VisualPropsSchema } from './components/visual';
@@ -159,6 +160,7 @@ export const FLOW_CHILDREN = [
   'toc',
   'divider',
   'equation',
+  'signature-line',
   'highcharts',
   'chart',
   'visual',
@@ -347,6 +349,16 @@ export const STANDARD_COMPONENTS_REGISTRY: readonly StandardComponentDefinition[
       renderers: ['docxjs'],
       description:
         "Display equation - a formula on its own line, written as LaTeX and drawn as Word's native equation (editable in Word's equation editor). For a formula inside a sentence, write it in the paragraph text between \\( and \\).",
+    },
+    {
+      name: 'signature-line',
+      propsSchema: SignatureLinePropsSchema,
+      hasChildren: false,
+      category: 'content',
+      // @office-open/docx has no signature line.
+      renderers: ['docxjs'],
+      description:
+        "Signature line - Word's own line for a digital signature (Insert > Signature Line): an X, the line, and the signer's name and title under it. Written unsigned; the signer signs it in Word for Windows. Put two side by side with a columns component.",
     },
     {
       name: 'highcharts',
