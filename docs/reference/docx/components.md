@@ -984,13 +984,46 @@ The marker renders as a superscript reference; Word numbers the notes and places
 
 **Note**
 
-| Field  | Type             | Required | Description                                               |
-| ------ | ---------------- | -------- | --------------------------------------------------------- |
-| `id`   | `string` (min 1) | **yes**  | Referenced from the text as `[^id]`; no whitespace or `]` |
-| `text` | `string` (min 1) | **yes**  | Body; newlines split it into separate paragraphs          |
+| Field   | Type             | Required | Description                                                                                                         |
+| ------- | ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
+| `id`    | `string` (min 1) | **yes**  | Referenced from the text as `[^id]`; no whitespace or `]`                                                           |
+| `text`  | `string` (min 1) | **yes**  | Body; newlines split it into separate paragraphs                                                                    |
+| `table` | table props      | no       | Endnotes only. A table under the note's text: the props of the [`table`](#table) component, with cells of text only |
+
+An endnote can carry the figures behind a claim as a table under its text:
+
+```json
+{
+  "name": "paragraph",
+  "props": {
+    "text": "The method is unchanged[^m].",
+    "endnotes": [
+      {
+        "id": "m",
+        "text": "Survey waves:",
+        "table": {
+          "columns": [
+            {
+              "header": { "content": "Wave" },
+              "cells": [{ "content": "First" }, { "content": "Second" }]
+            },
+            {
+              "header": { "content": "Answers" },
+              "cells": [{ "content": "1,204" }, { "content": "1,377" }]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+The table takes everything the `table` component does — column widths, borders, cell defaults, the theme's `componentDefaults.table` — except in its cells, which hold text: no component, comment or revision, since a component could declare notes of its own and a note cannot hold a note. It is as wide as the text its note belongs to, and comes after the note's text, whose first paragraph carries the note's number.
 
 Rules worth knowing:
 
+- **A table goes in an endnote, never a footnote.** Word lays a table out in a footnote, but LibreOffice — which draws `jto_preview` and the PDF — sets every row of it on the same line. `footnotes` therefore has no `table`, and validation refuses one there.
 - **`[^id]` is only syntax where notes are declared.** A paragraph with neither `footnotes` nor `endnotes` renders `[^a-z]+` exactly as written, so regexes and character classes in prose are safe.
 - **An id is resolved against `footnotes` first, then `endnotes`.** Declaring the same id twice — in one array or across both — logs a warning and uses the first declaration, so the outcome does not depend on authoring order.
 - **Notes and `revision` do not combine, and the pair is rejected at validation.** Tracked-change text renders literally, so a marker inside it cannot resolve — and `docx` offers no way to place a footnote reference inside `w:ins`/`w:del` at all. Put the notes on a paragraph without a revision. (Callers that disable validation get a warning naming the notes that will be dropped.)

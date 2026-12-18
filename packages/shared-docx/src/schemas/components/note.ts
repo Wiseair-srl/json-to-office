@@ -14,40 +14,59 @@
  * `[^id]` is only treated as a marker when `id` matches a declared note, so
  * text that merely looks like one — a regex character class in a code sample,
  * say — is left exactly as written.
+ *
+ * An endnote may hold a table under its text, the `table` component's props
+ * with cells of text only. The text comes first because the note's number
+ * starts its first paragraph. A footnote may not: LibreOffice, which draws the
+ * preview and the PDF, sets every row of a table in a footnote on one line,
+ * while a table in an endnote is laid out as one in the body.
  */
 
 import { Type, Static } from '@sinclair/typebox';
+import { NoteTablePropsSchema } from './table';
 
-export const NoteSchema = Type.Object(
+const noteFields = {
+  id: Type.String({
+    minLength: 1,
+    pattern: '^[^\\]\\s]+$',
+    description:
+      'Marker id referenced from the text as `[^id]`. Any characters except whitespace and "]".',
+  }),
+  text: Type.String({
+    minLength: 1,
+    description:
+      'Note body. Newlines split it into separate paragraphs where the note is placed.',
+  }),
+};
+
+export const NoteSchema = Type.Object(noteFields, {
+  description: 'A note body bound to an inline `[^id]` marker',
+  additionalProperties: false,
+});
+
+export const EndnoteSchema = Type.Object(
   {
-    id: Type.String({
-      minLength: 1,
-      pattern: '^[^\\]\\s]+$',
-      description:
-        'Marker id referenced from the text as `[^id]`. Any characters except whitespace and "]".',
-    }),
-    text: Type.String({
-      minLength: 1,
-      description:
-        'Note body. Newlines split it into separate paragraphs where the note is placed.',
-    }),
+    ...noteFields,
+    table: Type.Optional(NoteTablePropsSchema),
   },
   {
-    description: 'A note body bound to an inline `[^id]` marker',
+    description:
+      'An endnote body bound to an inline `[^id]` marker: its text, and optionally a table under it',
     additionalProperties: false,
   }
 );
 
 export const FootnotesSchema = Type.Array(NoteSchema, {
   description:
-    'Footnote bodies for `[^id]` markers in this paragraph, placed at the foot of the page. An unreferenced body is not emitted.',
+    'Footnote bodies for `[^id]` markers in this paragraph, placed at the foot of the page. An unreferenced body is not emitted. A footnote holds text only; a note that needs a table is an endnote.',
   minItems: 1,
 });
 
-export const EndnotesSchema = Type.Array(NoteSchema, {
+export const EndnotesSchema = Type.Array(EndnoteSchema, {
   description:
-    'Endnote bodies for `[^id]` markers in this paragraph, collected at the end of the document. An unreferenced body is not emitted.',
+    'Endnote bodies for `[^id]` markers in this paragraph, collected at the end of the document. An unreferenced body is not emitted. An endnote may hold a `table` under its text.',
   minItems: 1,
 });
 
 export type Note = Static<typeof NoteSchema>;
+export type Endnote = Static<typeof EndnoteSchema>;

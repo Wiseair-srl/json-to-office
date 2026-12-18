@@ -244,6 +244,7 @@ export {
   CommentSchema,
   CommentReplySchema,
   NoteSchema,
+  EndnoteSchema,
   FootnotesSchema,
   EndnotesSchema,
   ListMarkerFontSchema,

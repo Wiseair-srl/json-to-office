@@ -323,12 +323,16 @@ function themeOptions(theme: DocxIrTheme): IThemeOptions {
 function noteBodies(
   notes: readonly DocxIrNote[],
   resources: EmitResources
-): Record<string, { children: Paragraph[] }> {
-  const bodies: Record<string, { children: Paragraph[] }> = {};
+): Record<string, { children: (Paragraph | Table)[] }> {
+  const bodies: Record<string, { children: (Paragraph | Table)[] }> = {};
   for (const note of notes) {
     bodies[String(note.id)] = {
+      // Paragraphs, and since docx 9.17.0 the table a note may hold under
+      // them (dolanmiu/docx#3979).
       children: emitOutsideBody(() =>
-        note.children.map((block) => emitBlock(block, resources) as Paragraph)
+        note.children.map(
+          (block) => emitBlock(block, resources) as Paragraph | Table
+        )
       ),
     };
   }
