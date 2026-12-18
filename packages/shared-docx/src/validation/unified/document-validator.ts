@@ -3,6 +3,10 @@
  * Single source of truth for all document validation
  */
 
+import {
+  SPAN_ATTRIBUTE_KEYS,
+  collectInlineSpanIssues,
+} from '../../inlineSpans';
 import { Type, type Static, type TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import {
@@ -85,6 +89,19 @@ const SEMANTIC_COLLECTORS: readonly {
     // in a cell, so this rule is what refuses it, on every path.
     why: 'table cell content a cell cannot render',
     collect: collectUnsupportedCellContent,
+  },
+  {
+    // Text is a plain string to the schema, so a `[text]{attributes}` span
+    // with a misspelt key would otherwise reach the page as its own source.
+    why: 'inline spans that cannot be read',
+    collect: (document) =>
+      collectInlineSpanIssues(document).map((issue) => ({
+        path: issue.path,
+        message: issue.message,
+        code: 'invalid_inline_span',
+        value: issue.span,
+        suggestion: `Write [text]{.style} or [text]{key=value}, with keys from: ${SPAN_ATTRIBUTE_KEYS.join(', ')}. To print the brackets, escape them: \\[text\\].`,
+      })),
   },
 ];
 

@@ -346,6 +346,60 @@ function convertRunProperties(
   };
 }
 
+/**
+ * What one theme character style sets, as run formatting.
+ *
+ * Only what the style states: a character style sits between the paragraph's
+ * formatting and a span's own attributes, so it must not restate defaults.
+ */
+export function characterStyleFormatting(
+  style: Record<string, any>,
+  theme: ThemeConfig
+): DocxIrRunFormatting {
+  const out: DocxIrRunFormatting = {};
+  if (style.font) out.fontFamily = style.font;
+  if (style.size) out.sizeHalfPoints = Math.round(style.size * 2);
+  if (style.color) out.color = { hex: resolveColor(style.color, theme) };
+  if (style.bold !== undefined) out.bold = style.bold;
+  if (style.italic !== undefined) out.italic = style.italic;
+  if (style.underline !== undefined) {
+    out.underline = {
+      type:
+        style.underline === true
+          ? 'single'
+          : style.underline === false
+            ? 'none'
+            : style.underline,
+    };
+  }
+  if (style.strike === 'double') out.doubleStrike = true;
+  else if (style.strike !== undefined) out.strike = style.strike;
+  if (style.script === 'super') out.superScript = true;
+  if (style.script === 'sub') out.subScript = true;
+  if (style.caps === 'small') out.smallCaps = true;
+  if (style.caps === 'all') out.allCaps = true;
+  if (style.highlight) out.highlight = style.highlight;
+  if (style.shade) {
+    out.shading = { fill: { hex: resolveColor(style.shade, theme) } };
+  }
+  if (style.spacing !== undefined) {
+    out.characterSpacingTwentieths = Math.round(style.spacing * 20);
+  }
+  if (style.scale) out.scalePercent = style.scale;
+  if (style.lang) out.language = style.lang;
+  if (style.noproof !== undefined) out.noProof = style.noproof;
+  return out;
+}
+
+/** The theme's character styles, in declaration order. The key is the id. */
+function characterStyles(theme: ThemeConfig): DocxIrCharacterStyle[] {
+  return Object.entries(theme.characterStyles ?? {}).map(([id, style]) => ({
+    id,
+    name: (style as { name?: string }).name ?? id,
+    run: characterStyleFormatting(style as Record<string, any>, theme),
+  }));
+}
+
 /** `convertLineSpacing`'s result, in the IR's vocabulary. */
 function irLineSpacing(lineSpacing?: unknown): {
   lineTwips?: number;
@@ -1070,7 +1124,7 @@ export function createDocumentStyles(
       paragraph: {},
     },
     paragraph: paragraphStyles,
-    character: [] as DocxIrCharacterStyle[],
+    character: characterStyles(theme),
     // Run properties only: the note paragraph defaults a backend already ships
     // (single line spacing, no space after) are what a note wants, and an empty
     // spacing override would drop its line rule.

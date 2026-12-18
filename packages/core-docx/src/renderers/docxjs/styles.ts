@@ -10,6 +10,7 @@ import {
   AlignmentType,
   HighlightColor,
   LineRuleType,
+  ShadingType,
   UnderlineType,
   type IBaseParagraphStyleOptions,
   type IParagraphStylePropertiesOptions,
@@ -52,6 +53,17 @@ function runProperties(
     };
   }
   if (formatting.strike !== undefined) out.strike = formatting.strike;
+  if (formatting.doubleStrike !== undefined) {
+    out.doubleStrike = formatting.doubleStrike;
+  }
+  if (formatting.shading) {
+    out.shading = {
+      type: (formatting.shading.pattern ??
+        'clear') as (typeof ShadingType)[keyof typeof ShadingType],
+      color: formatting.shading.color?.hex ?? 'auto',
+      fill: formatting.shading.fill.hex,
+    };
+  }
   if (formatting.superScript) out.superScript = true;
   if (formatting.subScript) out.subScript = true;
   if (formatting.smallCaps !== undefined) out.smallCaps = formatting.smallCaps;

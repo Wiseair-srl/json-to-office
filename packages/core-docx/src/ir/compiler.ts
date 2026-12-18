@@ -50,6 +50,7 @@ import {
   STATISTIC_DESCRIPTION_STYLE_ID,
   STATISTIC_NUMBER_STYLE_ID,
   statisticSizes,
+  characterStyleFormatting,
 } from '../styles/themeToStyles';
 import { resolveFontFamily } from '../styles/utils/styleHelpers';
 import { resolveComponentDefaults } from '../styles/utils/resolveComponentTree';
@@ -119,14 +120,17 @@ import {
   containsCrossReference,
   containsLink,
   containsPlaceholder,
+  containsSpan,
   containsUnsupportedSyntax,
   noProofRuns,
   parseInline,
   parseLiteral,
   withoutInlineMath,
   type CrossReferenceFormat,
+  type ParseInlineOptions,
   type PlaceholderResolution,
 } from './inline';
+import { InlineSpanError } from '@json-to-office/shared-docx';
 import type { DocxFeature } from './features';
 import { isNumericLabel, isOutOfRangeNumericLabel } from './chartValues';
 import {
@@ -1365,7 +1369,9 @@ function compileHeading(
     text,
     ctx,
     path,
-    DECORATED.test(text) || containsCrossReference(text) ? 'inline' : 'literal'
+    DECORATED.test(text) || containsCrossReference(text) || containsSpan(text)
+      ? 'inline'
+      : 'literal'
   );
 
   // A heading is always a bookmark target: an explicit id, or a slug of the
@@ -2636,15 +2642,21 @@ function compileList(
         { ...scope, path: itemPath, id: `${scope.id}:i${index}` },
         revision === undefined
           ? requireMath(
-              parseInline(text, {
-                base,
-                hyperlinks: true,
-                math: true,
-                ...(words ? { noProofWords: words } : {}),
-                ...(notes ? { resolveNote: notes.resolve } : {}),
-                resolvePlaceholder: placeholderResolver(ctx),
-                resolveCrossReference: crossReferenceResolver(ctx, itemPath),
-              }),
+              parseInlineAt(
+                text,
+                {
+                  base,
+                  hyperlinks: true,
+                  math: true,
+                  ...(words ? { noProofWords: words } : {}),
+                  ...(notes ? { resolveNote: notes.resolve } : {}),
+                  resolvePlaceholder: placeholderResolver(ctx),
+                  resolveCrossReference: crossReferenceResolver(ctx, itemPath),
+                },
+                ctx,
+                'list',
+                itemPath
+              ),
               ctx,
               itemPath
             )
@@ -3010,7 +3022,13 @@ function compileRuns(
     ...(mode === 'literal'
       ? parseLiteral(text, parseOptions)
       : requireMath(
-          parseInline(text, { ...parseOptions, hyperlinks: true, math }),
+          parseInlineAt(
+            text,
+            { ...parseOptions, hyperlinks: true, math },
+            ctx,
+            'text',
+            path
+          ),
           ctx,
           path
         ))
@@ -3027,6 +3045,58 @@ function compileRuns(
   notes?.reportUnemitted(text);
 
   return children;
+}
+
+/**
+ * What an inline span needs from the theme: its character styles, and its
+ * colour tokens for a `color=` that is not hex.
+ */
+function spanResolvers(
+  ctx: CompileContext
+): Pick<ParseInlineOptions, 'resolveCharacterStyle' | 'resolveSpanColor'> {
+  return {
+    resolveCharacterStyle: (name) => {
+      const style = ctx.theme.characterStyles?.[name];
+      if (!style) return undefined;
+      return {
+        styleId: name,
+        formatting: characterStyleFormatting(
+          style as Record<string, any>,
+          ctx.theme
+        ),
+      };
+    },
+    resolveSpanColor: (value) => {
+      try {
+        const hex = resolveColor(value, ctx.theme);
+        return /^[0-9A-Fa-f]{6}$/.test(hex) ? hex : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
+
+/**
+ * Parse inline text, refusing the component when a span cannot be read.
+ *
+ * The validator reports a malformed span before generation; what reaches here
+ * is what only the theme can answer, such as a style it does not define.
+ */
+function parseInlineAt(
+  text: string,
+  options: ParseInlineOptions,
+  ctx: CompileContext,
+  name: string,
+  path: string
+): DocxIrInline[] {
+  try {
+    return parseInline(text, { ...options, ...spanResolvers(ctx) });
+  } catch (error) {
+    if (!(error instanceof InlineSpanError)) throw error;
+    ctx.unsupported.push({ name, path, detail: error.message });
+    return [];
+  }
 }
 
 /** Bind the placeholder resolver to one compilation's generation date. */
@@ -4472,18 +4542,25 @@ function captionBlock(
     formatting: { alignment: 'left' },
     // A caption reaches the parser only when it carries a decorator, which
     // is why a link in an otherwise plain caption stays literal.
-    children: DECORATED.test(caption)
-      ? parseInline(caption, {
-          base: {},
-          hyperlinks: true,
-          ...(words ? { noProofWords: words } : {}),
-          resolvePlaceholder: placeholderResolver(ctx),
-          resolveCrossReference: crossReferenceResolver(ctx, path),
-        })
-      : parseLiteral(caption, {
-          base: {},
-          ...(words ? { noProofWords: words } : {}),
-        }),
+    children:
+      DECORATED.test(caption) || containsSpan(caption)
+        ? parseInlineAt(
+            caption,
+            {
+              base: {},
+              hyperlinks: true,
+              ...(words ? { noProofWords: words } : {}),
+              resolvePlaceholder: placeholderResolver(ctx),
+              resolveCrossReference: crossReferenceResolver(ctx, path),
+            },
+            ctx,
+            componentName,
+            path
+          )
+        : parseLiteral(caption, {
+            base: {},
+            ...(words ? { noProofWords: words } : {}),
+          }),
   };
 }
 
@@ -5338,14 +5415,20 @@ function cellChildren(
   }
   return wrap(
     requireMath(
-      parseInline(text, {
-        base,
-        hyperlinks: true,
-        math: true,
-        ...(words ? { noProofWords: words } : {}),
-        resolvePlaceholder: placeholderResolver(ctx),
-        resolveCrossReference: crossReferenceResolver(ctx, 'table'),
-      }),
+      parseInlineAt(
+        text,
+        {
+          base,
+          hyperlinks: true,
+          math: true,
+          ...(words ? { noProofWords: words } : {}),
+          resolvePlaceholder: placeholderResolver(ctx),
+          resolveCrossReference: crossReferenceResolver(ctx, 'table'),
+        },
+        ctx,
+        'table',
+        scope.path
+      ),
       ctx,
       scope.path
     )
