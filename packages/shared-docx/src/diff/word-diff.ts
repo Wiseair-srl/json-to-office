@@ -169,10 +169,16 @@ export function diffWords(oldText: string, newText: string): DiffSegment[] {
  * content containing '*' or '_' (e.g. **snake_case**).
  */
 export function stripMarkdown(text: string): string {
-  return text
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1') // [text](url) -> text
-    .replace(
-      /(\*\*\*|___)([\s\S]*?)\1|(\*\*|__)([\s\S]*?)\3|(\*|_)([\s\S]*?)\5/g,
-      (_match, _d1, bi, _d2, b, _d3, i) => bi ?? b ?? i ?? ''
-    );
+  return (
+    text
+      // [text](url) or [text](url "title") -> text
+      .replace(
+        /\[([^\]]+)\]\((?:[^)\s]+\s+(?:"[^"]*"|'[^']*')\s*|[^)]+)\)/g,
+        '$1'
+      )
+      .replace(
+        /(\*\*\*|___)([\s\S]*?)\1|(\*\*|__)([\s\S]*?)\3|(\*|_)([\s\S]*?)\5/g,
+        (_match, _d1, bi, _d2, b, _d3, i) => bi ?? b ?? i ?? ''
+      )
+  );
 }

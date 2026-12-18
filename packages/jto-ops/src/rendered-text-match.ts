@@ -58,7 +58,10 @@ export function authoredTextForMatch(text: string): string {
     .replace(/\{[^}\s]+\}/g, FIELD)
     .replace(/\[\^[^\]\s]+\]/g, FIELD)
     .replace(/\[@[^\]\s]+\]/g, FIELD)
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(
+      /\[([^\]]*)\]\((?:[^)\s]+\s+(?:"[^"]*"|'[^']*')\s*|[^)]*)\)/g,
+      '$1'
+    )
     .replace(/[*_`]+/g, '');
 }
 
