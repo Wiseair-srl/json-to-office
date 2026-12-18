@@ -150,3 +150,21 @@ export {
   type DiagnosticSink,
   type DiagnosticTone,
 } from './diagnostics.js';
+
+export {
+  VisualCompareUnavailableError,
+  compareDocx,
+  compareDocxPairs,
+  comparePageImages,
+  diffImage,
+  parsePpm,
+  renderDocxPages,
+  visualCompareAvailable,
+  type CompareDocxOptions,
+  type ComparePageOptions,
+  type DocxComparison,
+  type DocxPageComparison,
+  type PageComparison,
+  type PageImage,
+  type RenderDocxOptions,
+} from './docx-visual-compare.js';
