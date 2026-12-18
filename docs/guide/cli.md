@@ -148,6 +148,18 @@ jto docx diff old.json new.json --dry-run
 
 The summary reports inserted, deleted, and modified tracked changes plus unchanged blocks, and explicitly lists any changes that can't be expressed as tracked changes (so nothing silently disappears). `--json-out` additionally writes the redline as a JSON document definition; `--dry-run` computes everything without writing files.
 
+## Importing a DOCX and bringing corrections back
+
+`import` reads a Word document into authoring JSON with a derived theme and a coverage report. `corrections` turns edits a reviewer made in Word into proposed patches against the JSON the file was generated from. `compare` scores how alike two `.docx` files look, page by page.
+
+```bash
+jto docx import report.docx
+jto docx corrections report.docx.json report-reviewed.docx --apply report.corrected.docx.json
+jto docx compare before.docx after.docx --min-score 0.99
+```
+
+The visual score and `compare` need LibreOffice and `pdftoppm` installed. The full workflow is in [Importing Word documents](/guide/importing-docx).
+
 ## Scaffolding a project with `init`
 
 ```bash
