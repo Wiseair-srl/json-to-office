@@ -56,6 +56,14 @@ export interface InlineWriterContext {
   onBreak?: (kind: 'page' | 'column', atStart: boolean) => void;
   onBookmark?: (name: string) => void;
   onComment?: (id: number) => void;
+  /**
+   * Write a REF field as a cross-reference. Returns what stands for it in
+   * the text; nothing where a cross-reference cannot be written.
+   */
+  crossReference?: (
+    reference: CrossReferenceField,
+    cachedText: string
+  ) => string | undefined;
   /** Something that could not be written exactly. */
   onLoss: (
     construct: 'run-formatting' | 'field' | 'tracked-change' | 'equation',
@@ -196,6 +204,8 @@ class InlineWriter {
       for (const node of list) {
         if (node.kind === 'field' && placeholderFor(node.instruction))
           fields = true;
+        else if (node.kind === 'field' && crossReferenceFor(node.instruction))
+          others = true;
         else if (node.kind === 'hyperlink') {
           others = true;
           visit(node.children);
@@ -275,7 +285,16 @@ class InlineWriter {
         }
         case 'field': {
           const placeholder = placeholderFor(node.instruction);
-          if (placeholder && !fieldsAsText) {
+          const reference = ctx.links
+            ? crossReferenceFor(node.instruction)
+            : undefined;
+          const written = reference
+            ? ctx.crossReference?.(reference, node.cachedText ?? '')
+            : undefined;
+          if (written !== undefined) {
+            this.linksOrNotes += 1;
+            out.push({ kind: 'raw', text: written });
+          } else if (placeholder && !fieldsAsText) {
             this.placeholders += 1;
             out.push({ kind: 'raw', text: `{${placeholder}}` });
           } else {
@@ -418,6 +437,41 @@ function merge(tokens: Token[]): Token[] {
     );
   }
   return out;
+}
+
+/** A REF field read as the `[@id:format]` it is the output of. */
+export interface CrossReferenceField {
+  id: string;
+  format: 'relative' | 'no_context' | 'full_context' | 'none';
+}
+
+const REFERENCE_FORMAT: Readonly<
+  Record<string, CrossReferenceField['format']>
+> = { '\\r': 'relative', '\\n': 'no_context', '\\w': 'full_context' };
+
+/**
+ * The cross-reference a field instruction is the output of, if any.
+ *
+ * Only the switches the generator writes are read: `\h`, and one of `\r`,
+ * `\n`, `\w`. A REF with any other switch says something `[@id]` cannot.
+ */
+export function crossReferenceFor(
+  instruction: string
+): CrossReferenceField | undefined {
+  const [name, id, ...switches] = instruction.trim().split(/\s+/);
+  if (name?.toUpperCase() !== 'REF' || !id || !/^[^\]\s:\\]+$/.test(id)) {
+    return undefined;
+  }
+  // A switch may be repeated: LibreOffice writes `\r \r \h` on save.
+  const stated = new Set<CrossReferenceField['format']>();
+  for (const flag of switches) {
+    if (flag === '\\h') continue;
+    const known = REFERENCE_FORMAT[flag];
+    if (!known) return undefined;
+    stated.add(known);
+  }
+  if (stated.size > 1) return undefined;
+  return { id, format: [...stated][0] ?? 'none' };
 }
 
 /** The `{NAME}` placeholder a field instruction is the output of, if any. */
