@@ -1133,6 +1133,7 @@ function compileChromeImage(
     ...(props.floating
       ? { floating: compileFloating(props.floating, ctx, path) }
       : {}),
+    ...(props.locked === true ? { locked: true } : {}),
   };
   recordImageOrigin(ctx, component, [image]);
 
@@ -4095,6 +4096,7 @@ function compileImage(
     ...(props.floating
       ? { floating: compileFloating(props.floating, ctx, path) }
       : {}),
+    ...(props.locked === true ? { locked: true } : {}),
   };
   recordImageOrigin(ctx, component, [image]);
 
@@ -5477,6 +5479,7 @@ function cellImage(
     resourceId: declareResource(loaded, mediaType, ctx),
     widthEmu: pixelsToEmu(size.width),
     heightEmu: pixelsToEmu(size.height),
+    ...(props.locked === true ? { locked: true } : {}),
   };
   recordImageOrigin(ctx, component, [image]);
   return [image];

@@ -679,6 +679,12 @@ export interface DocxIrImageRun {
   altText?: string;
   /** Present when the drawing is anchored rather than inline. */
   floating?: DocxIrFloating;
+  /**
+   * The picture cannot be selected with the mouse (`noSelect` on its
+   * `a:graphicFrameLocks`), so a reader cannot drag, resize or reformat it.
+   * The one lock both Word for Windows and Word for Mac honour.
+   */
+  locked?: boolean;
 }
 
 /**
