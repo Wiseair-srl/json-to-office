@@ -339,6 +339,7 @@ export function inlineChildren(
                   resources
                 ) as TextRun[],
                 anchor: child.target.anchor,
+                ...(child.tooltip ? { tooltip: child.tooltip } : {}),
               })
             : new ExternalHyperlink({
                 children: inlineChildren(
@@ -346,6 +347,7 @@ export function inlineChildren(
                   resources
                 ) as TextRun[],
                 link: child.target.url,
+                ...(child.tooltip ? { tooltip: child.tooltip } : {}),
               })
         );
         break;

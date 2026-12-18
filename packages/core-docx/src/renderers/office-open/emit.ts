@@ -397,6 +397,7 @@ export function inlineChildren(
             ...(child.target.kind === 'bookmark'
               ? { anchor: child.target.anchor }
               : { url: child.target.url }),
+            ...(child.tooltip ? { tooltip: child.tooltip } : {}),
             children: inlineChildren(child.children, ctx),
           },
         });

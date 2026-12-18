@@ -201,6 +201,38 @@ describe('bracket syntaxes', () => {
     expect(shape(nodes)).toEqual(['see ', '<link https://x.test>']);
   });
 
+  it('reads a title after the target as the tooltip', () => {
+    const tooltips = (text: string) =>
+      parseInline(text, { base, hyperlinks: true }).flatMap((node) =>
+        node.kind === 'hyperlink'
+          ? [[shape([node])[0], node.tooltip] as const]
+          : []
+      );
+
+    expect(tooltips('[docs](https://x.test "Opens the docs")')).toEqual([
+      ['<link https://x.test>', 'Opens the docs'],
+    ]);
+    expect(tooltips("[jump](#intro 'Back to the start')")).toEqual([
+      ['<link #intro>', 'Back to the start'],
+    ]);
+    // An empty title is no tooltip, and still not part of the target.
+    expect(tooltips('[docs](https://x.test "")')).toEqual([
+      ['<link https://x.test>', undefined],
+    ]);
+  });
+
+  it('leaves a target that only looks titled as it was written', () => {
+    const [link] = parseInline('[x](https://x.test/a b "c" d)', {
+      base,
+      hyperlinks: true,
+    });
+    expect(link.kind === 'hyperlink' && link.target).toEqual({
+      kind: 'external',
+      url: 'https://x.test/a b "c" d',
+    });
+    expect(link.kind === 'hyperlink' && link.tooltip).toBeUndefined();
+  });
+
   it('reads a # target as a bookmark rather than a URL', () => {
     const nodes = parseInline('[jump](#intro)', { base, hyperlinks: true });
     expect(shape(nodes)).toEqual(['<link #intro>']);
