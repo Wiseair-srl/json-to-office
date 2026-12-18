@@ -168,3 +168,12 @@ export {
   type PageImage,
   type RenderDocxOptions,
 } from './docx-visual-compare.js';
+
+export {
+  formatImportCoverage,
+  importDocxWithCoverage,
+  type ImportCoverageOptions,
+  type ImportCoverageReport,
+  type ImportVisualScore,
+  type ImportedDocxWithCoverage,
+} from './docx-import-coverage.js';
