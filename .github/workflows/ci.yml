@@ -439,14 +439,45 @@ jobs:
     # npm publishes through trusted publishing: every package trusts this
     # workflow file (`ci.yml`) in this repository, and the job proves who it is
     # with a GitHub OIDC token, so no npm token is stored here to expire.
+    #
+    # Every write to GitHub goes through the release app's token below, not
+    # GITHUB_TOKEN, so GITHUB_TOKEN keeps the workflow-wide read-only scope and
+    # only gains `id-token` for the npm exchange.
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       id-token: write
     steps:
+      # Pushes and PRs made with GITHUB_TOKEN start no workflow runs, so the
+      # version PR would sit with no CI and its required checks would never
+      # report. A GitHub App installation token does start them, and unlike a
+      # personal token it belongs to the organization and expires an hour after
+      # it is minted, so there is nothing long-lived to rotate. The app is
+      # installed on this repository only; the scopes below are the most this
+      # token can carry even if the app is later granted more:
+      # - contents: push `changeset-release/main`, push the package tags and
+      #   create the GitHub Releases.
+      # - pull-requests: open and update the `chore: version packages` PR.
+      # - workflows: `changeset-release/main` is force-pushed onto the current
+      #   main, and when main has changed a file under `.github/workflows/`
+      #   since the branch was last pushed, GitHub refuses that push from an
+      #   app that lacks this scope.
+      # `RELEASE_APP_CLIENT_ID` is a repository variable (the client ID is not
+      # secret) and `RELEASE_APP_PRIVATE_KEY` a repository secret.
+      - name: Mint the release app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      # `changesets/action` pushes with the credentials checkout leaves in the
+      # git config, so the app token has to go here as well as to the action.
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - uses: pnpm/action-setup@v4
 
@@ -471,5 +502,4 @@ jobs:
           publish: pnpm release
           title: 'chore: version packages'
           commit: 'chore: version packages'
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
