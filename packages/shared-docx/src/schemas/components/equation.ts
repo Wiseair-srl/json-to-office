@@ -2,8 +2,8 @@
  * Equation Component Schema
  *
  * A display equation: a formula on a line of its own, written as LaTeX and
- * drawn as Word's own equation (`m:oMath`), the kind Word's equation editor
- * makes and a reader can click into and edit.
+ * drawn as Word's own display equation (`m:oMathPara`), the kind Word's
+ * equation editor makes and a reader can click into and edit.
  *
  * LaTeX rather than a JSON tree of fractions and scripts because it is what
  * authors — and the agents writing for them — already write formulas in, and

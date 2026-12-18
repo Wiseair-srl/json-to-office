@@ -320,7 +320,7 @@ untouched and needs no border.
 
 ## `equation`
 
-A display equation: a formula on its own line, written in LaTeX and drawn as Word's own equation (`m:oMath`) — editable in Word's equation editor, not a picture. For a formula inside a sentence, write it in the text between `\(` and `\)` ([Formulas](#formulas)).
+A display equation: a formula on its own line, written in LaTeX and drawn as Word's own display equation (`m:oMathPara`) — editable in Word's equation editor, not a picture, and set on a line of its own at full size in LibreOffice as in Word. For a formula inside a sentence, write it in the text between `\(` and `\)` ([Formulas](#formulas)).
 
 | Prop        | Type                                | Required | Default    | Description                                                |
 | ----------- | ----------------------------------- | -------- | ---------- | ---------------------------------------------------------- |

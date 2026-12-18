@@ -2284,11 +2284,14 @@ const DEFAULT_EQUATION_SPACING_PT = 6;
 /**
  * A display equation: a paragraph holding one Word equation and nothing else.
  *
- * Word has no display-equation element of its own to reach for here — an
- * equation alone on its line is how Word tells display math from math inside a
- * sentence, and draws it at full size, with limits above and below a sum. So
- * the paragraph carries the alignment and the space around it, and the run
- * carries the LaTeX for the backend to convert.
+ * The run is marked `display`, which a backend writes as `m:oMathPara`, so
+ * every reader draws it at full size on a line of its own, with limits above
+ * and below a sum, rather than only Word, which works that out from the
+ * equation being alone. The alignment is stated twice, on the equation and on
+ * its paragraph: the first is the one Word and LibreOffice read for display
+ * math, the second is what a reader without it falls back to. The paragraph
+ * carries the space around it, and the run the LaTeX for the backend to
+ * convert.
  */
 function compileEquation(
   component: ComponentDefinition,
@@ -2313,15 +2316,20 @@ function compileEquation(
       ? value
       : DEFAULT_EQUATION_SPACING_PT;
 
+  const alignment: 'left' | 'center' | 'right' =
+    props.alignment === 'left' || props.alignment === 'right'
+      ? props.alignment
+      : 'center';
+
   return [
     {
       kind: 'paragraph',
       id: scope.id,
       path,
       styleId: 'Normal',
-      children: [{ kind: 'math', latex }],
+      children: [{ kind: 'math', latex, display: { alignment } }],
       formatting: {
-        alignment: compileAlignment(props.alignment ?? 'center')!,
+        alignment: compileAlignment(alignment)!,
         spacing: {
           beforeTwips: pointsToTwips(points(spacing.before)),
           afterTwips: pointsToTwips(points(spacing.after)),
