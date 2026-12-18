@@ -179,9 +179,8 @@ export function walkDocument(
       }
     }
   }
-  for (const note of [...ir.footnotes, ...ir.endnotes]) {
-    blocks(note.children, false, false);
-  }
+  // Notes are left out: their text is authored as plain strings, and their
+  // styles are the generator's own.
 }
 
 /** A theme style for a resolved source style. */
@@ -345,7 +344,10 @@ export function deriveTheme(
   const roles = new Map<string, string>([[bodyFamily, 'body']]);
   if (!roles.has(headingFamily)) roles.set(headingFamily, 'heading');
   const spare = ['mono', 'light'];
-  for (const id of usedParagraph) {
+  const tocIds = ir.styles.paragraph
+    .filter((style) => /^toc\s*[1-6]$/i.test(style.name))
+    .map((style) => style.id);
+  for (const id of [...tocIds, ...usedParagraph]) {
     const family = styles.paragraph(id).run.fontFamily;
     if (family && !roles.has(family) && spare.length > 0) {
       roles.set(family, spare.shift()!);
@@ -366,6 +368,30 @@ export function deriveTheme(
     const target = roleOf(style.id);
     targets.set(style.id, target);
     const resolved = styles.paragraph(style.id);
+    const tocLevel = /^toc\s*([1-6])$/i.exec(style.name)?.[1];
+    if (tocLevel) {
+      // The entries of a table of contents are styled by `TOC1`..`TOC6`.
+      const entry = themeStyle(resolved, roles) as Record<string, unknown>;
+      delete entry.keepNext;
+      delete entry.keepLinesTogether;
+      delete entry.widowControl;
+      const stops = (resolved.paragraph.tabStops ?? []).filter(
+        (stop) => stop.type !== 'clear'
+      );
+      themeStyles[`TOC${tocLevel}`] = {
+        ...entry,
+        ...(stops.length > 0
+          ? {
+              tabStops: stops.map((stop) => ({
+                type: stop.type,
+                position: stop.positionTwips,
+                ...(stop.leader ? { leader: stop.leader } : {}),
+              })),
+            }
+          : {}),
+      };
+      continue;
+    }
     if (target.kind === 'heading') {
       // Every heading level the source defines, used or not: a heading added
       // later should look like the document's headings.

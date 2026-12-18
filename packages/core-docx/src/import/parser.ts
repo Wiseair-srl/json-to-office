@@ -562,7 +562,22 @@ class Parser {
 
     this.readBlocks(body, (block, sectPr) => {
       pending.push(block);
-      if (sectPr) close(sectPr);
+      if (!sectPr) return;
+      // A section's properties ride on its last paragraph. When that
+      // paragraph is otherwise empty it exists only to carry them, which is
+      // how a generator ends a section: it is not content of the section.
+      if (
+        block.kind === 'paragraph' &&
+        block.children.every((node) => node.kind === 'bookmarkEnd')
+      ) {
+        const previous = pending[pending.length - 2];
+        if (block.children.length === 0) pending.pop();
+        else if (previous?.kind === 'paragraph') {
+          previous.children.push(...block.children);
+          pending.pop();
+        }
+      }
+      close(sectPr);
     });
     const last = child(body, 'w:sectPr');
     if (pending.length > 0 || sections.length === 0 || last) close(last);
@@ -757,8 +772,14 @@ class Parser {
             ) {
               this.note('content-control');
             }
-            if (child(node, 'w:sdtContent'))
+            if (child(node, 'w:sdtContent')) {
+              const before = blocks.length;
               visit(child(node, 'w:sdtContent')!);
+              const alias = val(descend(node, 'w:sdtPr', 'w:alias'));
+              for (const block of blocks.slice(before)) {
+                if (block.kind === 'toc' && alias) block.alias = alias;
+              }
+            }
             break;
           case 'w:customXml':
           case 'w:smartTag':

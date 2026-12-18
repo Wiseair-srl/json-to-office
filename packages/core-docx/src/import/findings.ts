@@ -106,7 +106,10 @@ const DECISIONS = {
     'Paragraph formatting the component has no prop for',
   ],
   'list-numbering': ['approximate', 'List numbering detail'],
-  'tracked-change': ['approximate', 'Tracked change: imported as if accepted'],
+  'tracked-change': [
+    'approximate',
+    'Tracked change: kept as a revision, without the formatting inside it',
+  ],
   comment: ['approximate', 'Comment: attached to its paragraph'],
   bookmark: ['drop', 'Bookmark with nothing pointing at it'],
   'floating-shape': ['approximate', 'Floating text box position'],
