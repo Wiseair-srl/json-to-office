@@ -54,6 +54,7 @@ import {
   type ImportConstruct,
   type ImportFinding,
 } from './findings';
+import { readChart } from './chart';
 import { ommlToLatex } from './omml';
 import {
   DEFAULT_IMPORT_LIMITS,
@@ -1600,6 +1601,23 @@ class Parser {
         ...(floating ? { floating } : {}),
       });
       return;
+    }
+
+    const chartRel = this.pkg.rel(
+      this.part,
+      child(data, 'c:chart')?.attrs['r:id']
+    );
+    if (chartRel && !chartRel.external) {
+      const root = this.pkg.xml(chartRel.target);
+      const chart = root ? readChart(root, { widthEmu, heightEmu }) : undefined;
+      if (chart) {
+        out.push({
+          ...chart,
+          ...(altText ? { altText } : {}),
+          ...(floating ? { floating } : {}),
+        });
+        return;
+      }
     }
 
     // Anything else is a drawn object the IR is not given: stand its own

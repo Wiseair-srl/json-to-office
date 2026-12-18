@@ -1,0 +1,163 @@
+/**
+ * A chart part (`c:chartSpace`) read into the IR's chart node.
+ *
+ * Only what the IR describes is read: one chart type, its series as cached
+ * values, a title, a legend and two axis titles. A chart the IR cannot hold
+ * (a combination of types, a surface, a stock chart) returns nothing, and
+ * the caller treats it like any other drawn object it was not given.
+ */
+
+import type {
+  DocxIrChartLegendPosition,
+  DocxIrChartRun,
+  DocxIrChartSeries,
+  DocxIrChartType,
+} from '../ir/types';
+import {
+  child,
+  descend,
+  descendants,
+  elements,
+  textOf,
+  type XmlElement,
+} from './xml';
+
+const PLOTS: Record<string, DocxIrChartType> = {
+  'c:lineChart': 'line',
+  'c:line3DChart': 'line',
+  'c:areaChart': 'area',
+  'c:area3DChart': 'area',
+  'c:pieChart': 'pie',
+  'c:pie3DChart': 'pie',
+  'c:doughnutChart': 'doughnut',
+  'c:radarChart': 'radar',
+  'c:scatterChart': 'scatter',
+  'c:bubbleChart': 'bubble',
+};
+
+/** The cached points of a `c:strRef`/`c:numRef`/literal, in index order. */
+function points(holder: XmlElement | undefined): string[] {
+  if (!holder) return [];
+  const cache =
+    descendants(holder, 'c:strCache')[0] ??
+    descendants(holder, 'c:numCache')[0] ??
+    descendants(holder, 'c:strLit')[0] ??
+    descendants(holder, 'c:numLit')[0];
+  if (!cache) return [];
+  const out: string[] = [];
+  for (const point of elements(cache, 'c:pt')) {
+    const index = Number(point.attrs.idx ?? out.length);
+    out[index] = textOf(child(point, 'c:v'));
+  }
+  return Array.from(out, (value) => value ?? '');
+}
+
+function richText(holder: XmlElement | undefined): string | undefined {
+  if (!holder) return undefined;
+  const text = descendants(holder, 'a:t').map(textOf).join('').trim();
+  return text || undefined;
+}
+
+function fillColor(properties: XmlElement | undefined): string | undefined {
+  const value = descend(properties, 'a:solidFill', 'a:srgbClr')?.attrs.val;
+  return value && /^[0-9A-Fa-f]{6}$/.test(value)
+    ? value.toUpperCase()
+    : undefined;
+}
+
+export function readChart(
+  space: XmlElement,
+  size: { widthEmu: number; heightEmu: number }
+): Omit<DocxIrChartRun, 'altText' | 'floating'> | undefined {
+  const chart = child(space, 'c:chart');
+  const plotArea = child(chart, 'c:plotArea');
+  if (!chart || !plotArea) return undefined;
+
+  const plots = elements(plotArea).filter((node) => /Chart$/.test(node.name));
+  if (plots.length !== 1) return undefined;
+  const [plot] = plots;
+  let chartType = PLOTS[plot.name];
+  if (plot.name === 'c:barChart' || plot.name === 'c:bar3DChart') {
+    chartType = child(plot, 'c:barDir')?.attrs.val === 'bar' ? 'bar' : 'column';
+  }
+  if (!chartType) return undefined;
+
+  const series: DocxIrChartSeries[] = [];
+  const colors: string[] = [];
+  for (const ser of elements(plot, 'c:ser')) {
+    const labels = points(child(ser, 'c:cat') ?? child(ser, 'c:xVal'));
+    const values = points(child(ser, 'c:val') ?? child(ser, 'c:yVal')).map(
+      Number
+    );
+    if (
+      values.length === 0 ||
+      values.some((value) => !Number.isFinite(value))
+    ) {
+      return undefined;
+    }
+    const name = points(child(ser, 'c:tx'))[0];
+    series.push({
+      ...(name ? { name } : {}),
+      // A series is whole by the time it is IR: one label per value.
+      labels: values.map((_, index) => labels[index] ?? String(index + 1)),
+      values,
+    });
+    const own = fillColor(child(ser, 'c:spPr'));
+    // A pie colours its slices, not its one series.
+    const slices = elements(ser, 'c:dPt')
+      .map((point) => fillColor(child(point, 'c:spPr')))
+      .filter((color): color is string => color !== undefined);
+    if (slices.length > 0 && colors.length === 0) colors.push(...slices);
+    else if (own && slices.length === 0) {
+      colors.push(own);
+    } else if (!own && slices.length === 0) {
+      const line = fillColor(descend(ser, 'c:spPr', 'a:ln'));
+      if (line) colors.push(line);
+    }
+  }
+  if (series.length === 0) return undefined;
+
+  const title = richText(child(chart, 'c:title'));
+  const titleDeleted = ['1', 'true'].includes(
+    child(chart, 'c:autoTitleDeleted')?.attrs.val ?? ''
+  );
+  const legend = child(chart, 'c:legend');
+  const position = child(legend, 'c:legendPos')?.attrs.val;
+  const axisTitle = (name: string): string | undefined =>
+    richText(child(child(plotArea, name), 'c:title'));
+  const categoryAxisTitle = axisTitle('c:catAx') ?? axisTitle('c:dateAx');
+  const valueAxes = elements(plotArea, 'c:valAx');
+  // A scatter chart has two value axes: the first lies along the bottom.
+  const scatter = chartType === 'scatter' || chartType === 'bubble';
+  const valueAxisTitle = richText(child(valueAxes[scatter ? 1 : 0], 'c:title'));
+  const scatterCategoryTitle = scatter
+    ? richText(child(valueAxes[0], 'c:title'))
+    : undefined;
+
+  const defaults = descendants(child(space, 'c:txPr') ?? space, 'a:defRPr')[0];
+  const size100 = Number(defaults?.attrs.sz);
+  return {
+    kind: 'chart',
+    chartType,
+    series,
+    colors,
+    widthEmu: size.widthEmu,
+    heightEmu: size.heightEmu,
+    ...(title ? { title } : {}),
+    showTitle: Boolean(title) && !titleDeleted,
+    showLegend: Boolean(legend),
+    ...(position && ['b', 'l', 'r', 't', 'tr'].includes(position)
+      ? { legendPosition: position as DocxIrChartLegendPosition }
+      : {}),
+    ...(categoryAxisTitle ?? scatterCategoryTitle
+      ? { categoryAxisTitle: categoryAxisTitle ?? scatterCategoryTitle }
+      : {}),
+    ...(valueAxisTitle ? { valueAxisTitle } : {}),
+    textFont: {
+      fontFamily: child(defaults, 'a:latin')?.attrs.typeface || 'Calibri',
+      fontSize: Number.isFinite(size100) && size100 > 0 ? size100 / 100 : 10,
+      bold: defaults?.attrs.b === '1',
+      color: fillColor(defaults) ?? '595959',
+    },
+  };
+}
