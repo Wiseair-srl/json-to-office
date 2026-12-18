@@ -84,6 +84,9 @@ const pixels = (emu: number): number => Math.round((emu / 9525) * 100) / 100;
 const emuToTwips = (emu: number): number => Math.round(emu / 635);
 const hexProp = (hex: string): string => `#${hex.toUpperCase()}`;
 
+/** The bookmark the generator puts around an authored section. */
+const SECTION_BOOKMARK = /^_Section_\d+$/;
+
 const IMAGE_MEDIA_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -113,6 +116,91 @@ function alignmentProp(
   return 'left';
 }
 
+/** The visible text of inline nodes as a tracked-change segment has it. */
+function literalText(nodes: readonly DocxIrInline[]): string {
+  let out = '';
+  for (const node of nodes) {
+    if (node.kind === 'text') out += node.text;
+    else if (node.kind === 'tab') out += '\t';
+    else if (node.kind === 'lineBreak') out += '\n';
+    else if (node.kind === 'field') out += node.cachedText ?? '';
+    else if (node.kind === 'hyperlink') out += literalText(node.children);
+  }
+  return out;
+}
+
+/**
+ * A paragraph's insertions and deletions as `revision` segments, or nothing
+ * when it has none.
+ */
+function revisionOf(
+  nodes: readonly DocxIrInline[]
+): Record<string, any> | undefined {
+  const segments: Array<{ type: string; text: string }> = [];
+  let author: string | undefined;
+  let date: string | undefined;
+  let tracked = false;
+  const add = (type: string, text: string): void => {
+    if (!text) return;
+    const last = segments[segments.length - 1];
+    if (last?.type === type) last.text += text;
+    else segments.push({ type, text });
+  };
+  for (const node of nodes) {
+    if (node.kind === 'revision') {
+      tracked = true;
+      author ??= node.author || undefined;
+      date ??= node.date;
+      add(node.type, literalText(node.children));
+    } else add('equal', literalText([node]));
+  }
+  if (!tracked || segments.length === 0) return undefined;
+  return { ...(author ? { author } : {}), ...(date ? { date } : {}), segments };
+}
+
+const DIVIDER_STYLES: Record<string, string> = {
+  single: 'solid',
+  thick: 'solid',
+  dashed: 'dashed',
+  dashSmallGap: 'dashed',
+  dotted: 'dotted',
+  double: 'double',
+};
+
+/**
+ * An empty paragraph with nothing but a rule under it is a `divider`: the
+ * rule's width and position are the paragraph's indents.
+ */
+function dividerOf(
+  truth: DocxIrParagraphFormatting,
+  measureTwips: number
+): ImportedNode | undefined {
+  const borders = truth.borders;
+  const rule = borders?.bottom;
+  if (!rule || borders.top || borders.left || borders.right) return undefined;
+  const style = DIVIDER_STYLES[rule.style];
+  if (!style) return undefined;
+  const thickness = (rule.sizeEighthPoints ?? 4) / 8;
+  if (thickness < 0.25 || thickness > 12) return undefined;
+  const left = truth.indent?.leftTwips ?? 0;
+  const right = truth.indent?.rightTwips ?? 0;
+  const props: Record<string, any> = {
+    thickness,
+    color: hexProp(rule.color?.hex ?? '000000'),
+    style,
+    spacing: {
+      before: points(truth.spacing?.beforeTwips ?? 0),
+      after: points(truth.spacing?.afterTwips ?? 0),
+    },
+  };
+  if (left > 0 || right > 0) {
+    props.width = points(Math.max(20, measureTwips - left - right));
+    props.alignment =
+      left > 0 && right > 0 ? 'center' : left > 0 ? 'right' : 'left';
+  }
+  return { name: 'divider', props };
+}
+
 interface ParagraphText {
   text: string;
   /** `font`, `language` and `noProof`, when the runs agree on them. */
@@ -126,6 +214,8 @@ interface ParagraphText {
   commentIds: number[];
   footnotes: Array<{ id: string; text: string }>;
   endnotes: Array<{ id: string; text: string }>;
+  /** The paragraph's tracked changes, in the authoring shape. */
+  revision?: Record<string, any>;
 }
 
 interface TextOptions {
@@ -134,6 +224,8 @@ interface TextOptions {
   math: boolean;
   /** Whether the component that will hold the text can declare notes. */
   notes: boolean;
+  /** Whether the component takes `language` and `noProof` props. */
+  language?: boolean;
   /**
    * Keys to state on the component whatever the style says, because the
    * generator fills them in itself where they are missing: a table cell's.
@@ -146,6 +238,8 @@ export class Decompiler {
   /** Bookmarks an internal link points at: worth keeping as ids. */
   private readonly linkTargets = new Set<string>();
   private pendingBreak: 'page' | 'column' | undefined;
+  /** Width of the text area of the section being written. */
+  private measureTwips = 9026;
 
   constructor(
     private readonly ir: DocxIR,
@@ -199,8 +293,9 @@ export class Decompiler {
     let hadHeader = false;
     let hadFooter = false;
 
-    const children = ir.sections.map((section, index) => {
-      const pointer = `/children/${index}`;
+    const children: ImportedNode[] = [];
+    ir.sections.forEach((section, index) => {
+      const pointer = `/children/${children.length}`;
       const props: Record<string, any> = {};
       const page = section.properties.page;
       if (
@@ -232,20 +327,63 @@ export class Decompiler {
       };
       hadHeader = chrome('header', section.headers, hadHeader);
       hadFooter = chrome('footer', section.footers, hadFooter);
-      if (index > 0 && section.properties.type === 'continuous') {
-        props.pageBreak = false;
-      }
+      const continuous = index > 0 && section.properties.type === 'continuous';
       if (section.properties.pageNumbers || section.properties.borders) {
         this.lose('section-layout', pointer);
       }
 
+      // The generator wraps a component written straight under the root in a
+      // section of its own, with no section bookmark. A section that came
+      // from one is written back the same way, so it generates the same.
+      const authoredAsSection = section.children.some(
+        (block) =>
+          block.kind === 'paragraph' &&
+          block.children.some(
+            (node) =>
+              node.kind === 'bookmarkStart' && SECTION_BOOKMARK.test(node.name)
+          )
+      );
+      const columns = section.properties.columns;
       this.pendingBreak = undefined;
+      this.measureTwips = Math.max(
+        1,
+        page.widthTwips - page.margins.leftTwips - page.margins.rightTwips
+      );
+      if (
+        !authoredAsSection &&
+        Object.keys(props).length === 0 &&
+        (index === 0 || continuous) &&
+        section.children.length === 1 &&
+        !(columns && columns.count > 1)
+      ) {
+        const start = this.origins.length;
+        const found = this.findings.list.length;
+        const lone = this.blocks(
+          section.children,
+          `${pointer}/children`,
+          'flow'
+        );
+        if (lone.length === 1) {
+          // One level up: the node sits where its section would have.
+          const prefix = `${pointer}/children/0`;
+          for (const origin of this.origins.slice(start)) {
+            origin.pointer = pointer + origin.pointer.slice(prefix.length);
+            origin.textPointer =
+              pointer + origin.textPointer.slice(prefix.length);
+          }
+          children.push(lone[0]);
+          return;
+        }
+        this.origins.length = start;
+        this.findings.list.length = found;
+        this.pendingBreak = undefined;
+      }
+      if (continuous) props.pageBreak = false;
       let content = this.blocks(
         section.children,
         `${pointer}/children`,
         'flow'
       );
-      const columns = section.properties.columns;
       if (columns && columns.count > 1) {
         // A top-level `columns` is what a section's column layout is authored
         // as; the nodes inside it keep their pointers one level down.
@@ -269,7 +407,7 @@ export class Decompiler {
           }
         }
       }
-      return { name: 'section', props, children: content };
+      children.push({ name: 'section', props, children: content });
     });
 
     return {
@@ -308,14 +446,52 @@ export class Decompiler {
       out.push(node);
     };
 
+    const sectionBookmarkIds = new Set<number>();
+    for (const block of blocks) {
+      if (block.kind !== 'paragraph') continue;
+      for (const node of block.children) {
+        if (node.kind === 'bookmarkStart' && SECTION_BOOKMARK.test(node.name)) {
+          sectionBookmarkIds.add(node.id);
+        }
+      }
+    }
+    /** A paragraph the generator adds only to carry a section's bookmark. */
+    const carriesOnlySectionBookmark = (block: DocxIrBlock): boolean =>
+      block.kind === 'paragraph' &&
+      block.children.length > 0 &&
+      block.formatting?.spacing?.lineRule === 'exact' &&
+      block.children.every(
+        (node) =>
+          (node.kind === 'bookmarkStart' && SECTION_BOOKMARK.test(node.name)) ||
+          (node.kind === 'bookmarkEnd' && sectionBookmarkIds.has(node.id))
+      );
+
     for (let index = 0; index < blocks.length; index += 1) {
       const block = blocks[index];
+      if (carriesOnlySectionBookmark(block)) continue;
       if (block.kind === 'table') {
         push(this.table(block, at()));
         continue;
       }
       if (block.kind === 'toc') {
-        push(this.toc(block, at()));
+        // The paragraph just above that repeats the field's alias is the
+        // title the generator writes for a `toc`: it is the toc's own prop.
+        const previous = out[out.length - 1];
+        let title: string | undefined;
+        if (
+          block.alias &&
+          previous?.name === 'paragraph' &&
+          previous.props.text === escapeInline(block.alias)
+        ) {
+          out.pop();
+          title = block.alias;
+        }
+        const node = this.toc(block, at());
+        if (title !== undefined) node.props.title = title;
+        if (previous?.props.pageBreak && title !== undefined) {
+          node.props.pageBreak = true;
+        }
+        push(node);
         continue;
       }
       const target = this.derived.styleTarget(block.styleId);
@@ -483,11 +659,11 @@ export class Decompiler {
       font.scale = common.scalePercent;
       apply('scalePercent');
     }
-    if (stated('language') && common.language) {
+    if (options.language && stated('language') && common.language) {
       props.language = common.language;
       apply('language');
     }
-    if (stated('noProof') && isOn('noProof', common)) {
+    if (options.language && stated('noProof') && isOn('noProof', common)) {
       props.noProof = true;
       apply('noProof');
     }
@@ -554,6 +730,8 @@ export class Decompiler {
         this.lose(construct, options.where, detail),
     };
     result.text = writeInline(paragraph.children, ctx);
+    const revision = revisionOf(paragraph.children);
+    if (revision) result.revision = revision;
     return result;
   }
 
@@ -714,6 +892,15 @@ export class Decompiler {
       sourceStyle.paragraph,
       paragraph.formatting
     );
+    if (
+      context !== 'chrome' &&
+      paragraph.children.every(
+        (node) => node.kind === 'bookmarkStart' || node.kind === 'bookmarkEnd'
+      )
+    ) {
+      const rule = dividerOf(truth, this.measureTwips);
+      if (rule) return [rule];
+    }
     const options: TextOptions = {
       where: pointer,
       // A heading with no decorator is generated character for character,
@@ -721,6 +908,7 @@ export class Decompiler {
       links: true,
       math: !heading,
       notes: !heading && context !== 'chrome',
+      language: true,
     };
     const shared = this.sharedFont([paragraph], generatedStyle.run, options);
     const inline = this.inline(paragraph, shared.base, options);
@@ -736,6 +924,7 @@ export class Decompiler {
     const nodes: ImportedNode[] = [];
     const props: Record<string, any> = {};
     const hasText = inline.text.length > 0;
+
     // A paragraph that only carries a picture or a break is that picture or
     // that break, not an empty line as well.
     const onlyObjects = !hasText && inline.objects.length > 0;
@@ -781,8 +970,17 @@ export class Decompiler {
       }
       Object.assign(props, shared.props);
       if (comment) props.comment = comment;
-      if (inline.footnotes.length > 0) props.footnotes = inline.footnotes;
-      if (inline.endnotes.length > 0) props.endnotes = inline.endnotes;
+      if (inline.revision) {
+        props.revision = inline.revision;
+        // Tracked text is generated literally, so a note marker inside it
+        // would never resolve: the two cannot be authored together.
+        if (inline.footnotes.length + inline.endnotes.length > 0) {
+          this.lose('note-placement', pointer, 'a note on a tracked paragraph');
+        }
+      } else {
+        if (inline.footnotes.length > 0) props.footnotes = inline.footnotes;
+        if (inline.endnotes.length > 0) props.endnotes = inline.endnotes;
+      }
 
       // A bookmark is kept only where something links to it; a heading is a
       // target under a slug of its text regardless.
@@ -1069,8 +1267,9 @@ export class Decompiler {
       if (inline.breakAfter || inline.breakBefore) {
         this.pendingBreak = inline.breakAfter ?? inline.breakBefore;
       }
-      // An item with no text is not generated at all.
-      if (!inline.text.trim()) return;
+      // An item with no text is not generated at all, unless it is a tracked
+      // deletion, whose new text is empty by definition.
+      if (!inline.text.trim() && !inline.revision) return;
       const level =
         item.numbering && !item.numbering.none ? item.numbering.level : 0;
       this.origins.push({
@@ -1078,7 +1277,15 @@ export class Decompiler {
         textPointer: level === 0 ? itemPointer : `${itemPointer}/text`,
         irIds: [item.id],
       });
-      listItems.push(level === 0 ? inline.text : { text: inline.text, level });
+      listItems.push(
+        level === 0 && !inline.revision
+          ? inline.text
+          : {
+              text: inline.text,
+              level,
+              ...(inline.revision ? { revision: inline.revision } : {}),
+            }
+      );
       void index;
     });
     if (listItems.length === 0) return after;
@@ -1149,6 +1356,7 @@ export class Decompiler {
     }
     // A scope the generator did not write itself is a bookmark it cannot
     // reproduce; the whole document is the nearest thing.
+    if (!toc.bookmarkScope) props.scope = 'document';
     if (toc.bookmarkScope && !/^_Section_/.test(toc.bookmarkScope)) {
       props.scope = 'document';
       this.lose(
@@ -1217,6 +1425,7 @@ export class Decompiler {
     const texts: string[] = [];
     const irIds: string[] = [];
     let image: ImportedNode | undefined;
+    let revision: Record<string, any> | undefined;
     for (const paragraph of paragraphs) {
       const inline = this.inline(paragraph, shared.base, options);
       for (const object of inline.objects) {
@@ -1239,6 +1448,7 @@ export class Decompiler {
       }
       texts.push(inline.text);
       irIds.push(paragraph.id);
+      revision ??= inline.revision;
     }
     // Trailing empty paragraphs are how Word ends a cell, not content.
     while (texts.length > 1 && !texts[texts.length - 1]) texts.pop();
@@ -1294,6 +1504,7 @@ export class Decompiler {
     void header;
     return {
       content: text || !image ? text : image,
+      ...(revision ? { revision } : {}),
       color: shared.props.font?.color ?? '#000000',
       backgroundColor: cell?.shading
         ? hexProp(cell.shading.fill.hex)
@@ -1359,11 +1570,18 @@ export class Decompiler {
     const bodyStart = hasHeader ? 1 : 0;
     const rows = table.rows.length;
 
+    const gridValues = table.columnGrid.values;
+    const evenPercentGrid =
+      table.width.kind === 'percent' &&
+      gridValues.length > 0 &&
+      Math.max(...gridValues) - Math.min(...gridValues) <= 1;
     const columns: Array<Record<string, any>> = [];
     for (let column = 0; column < columnCount; column += 1) {
       const entry: Record<string, any> = {};
       const width = table.columnGrid.values[column];
-      if (width) entry.width = points(width);
+      // A table sized in percent with an even grid is one whose columns
+      // were never sized: stating widths would fix it to a measure instead.
+      if (width && !evenPercentGrid) entry.width = points(width);
       if (hasHeader) {
         entry.header = this.cell(
           table,
@@ -1393,7 +1611,7 @@ export class Decompiler {
       const defaults: Record<string, any> = {};
       if (cells.length === 0) return defaults;
       for (const key of Object.keys(cells[0])) {
-        if (key === 'content') continue;
+        if (key === 'content' || key === 'revision') continue;
         const value = JSON.stringify(cells[0][key]);
         if (cells.every((cell) => JSON.stringify(cell[key]) === value)) {
           defaults[key] = cells[0][key];
@@ -1410,6 +1628,15 @@ export class Decompiler {
     const rowProps = table.rows.slice(bodyStart).map((row) => ({
       ...(row.cantSplit ? { cantSplit: true } : {}),
       ...(row.isHeader ? { tableHeader: true } : {}),
+      ...(row.revision
+        ? {
+            revision: {
+              type: row.revision.type,
+              ...(row.revision.author ? { author: row.revision.author } : {}),
+              date: row.revision.date,
+            },
+          }
+        : {}),
     }));
     if (table.rows.some((row) => row.heightTwips)) {
       table.rows.slice(bodyStart).forEach((row, index) => {
