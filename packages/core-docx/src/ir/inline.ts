@@ -132,8 +132,14 @@ function decodeEscapes(text: string): string {
   return out;
 }
 
-/** Markdown link syntax: `[text](target)`. */
-const LINK = /\[([^\]]+)\]\(([^)]+)\)/g;
+/**
+ * Markdown link syntax: `[text](target)`, or `[text](target "title")`.
+ *
+ * The titled form is tried first, so a `)` inside the quotes belongs to the
+ * title rather than closing the link. Group 2 is the whole destination either
+ * way, title included; `TITLED_TARGET` takes it apart.
+ */
+const LINK = /\[([^\]]+)\]\(((?:[^)\s]+\s+(?:"[^"]*"|'[^']*')\s*)|[^)]+)\)/g;
 
 /**
  * A link destination followed by a title, as Markdown writes one:

@@ -47,7 +47,7 @@ Different Word constructs use different native units; json-to-office keeps each 
 
 ### Shared text features
 
-`heading` and `paragraph` text supports inline markdown (`**bold**`, `*italic*`, `***bold italic***`, `_underscore variants_`), `\n` line breaks, `[text](url)` hyperlinks (internal bookmark links when the URL starts with `#`; a title after the target, `[text](url "title")` or `[text](url 'title')`, is the ScreenTip Word shows over the link, up to 260 characters), `[@id]` cross-references (below), and the placeholders `{PAGE}`, `{TOTAL_PAGES}`, `{DATE}`, `{DATETIME}`, `{YEAR}` and `{SEQ:name}`. Unknown placeholders are kept as literal text. `{SEQ:figure}` is a Word `SEQ` field: every occurrence of the same name counts up in document order — `Figure {SEQ:figure}.` in three captions reads Figure 1, 2, 3 — and the number is written into the field, so headless LibreOffice and the preview PDF show it without recomputing; Word recomputes it on open, so it follows a figure that moves. All text is Unicode NFC-normalized. Image and visual captions support the bold/italic subset.
+`heading` and `paragraph` text supports inline markdown (`**bold**`, `*italic*`, `***bold italic***`, `_underscore variants_`), `\n` line breaks, `[text](url)` hyperlinks (internal bookmark links when the URL starts with `#`; a title after the target, `[text](url "title")` or `[text](url 'title')`, is the ScreenTip Word shows over the link, up to 260 characters; the title is read only after a target with no space in it, so write a space in a titled target as `%20`), `[@id]` cross-references (below), and the placeholders `{PAGE}`, `{TOTAL_PAGES}`, `{DATE}`, `{DATETIME}`, `{YEAR}` and `{SEQ:name}`. Unknown placeholders are kept as literal text. `{SEQ:figure}` is a Word `SEQ` field: every occurrence of the same name counts up in document order — `Figure {SEQ:figure}.` in three captions reads Figure 1, 2, 3 — and the number is written into the field, so headless LibreOffice and the preview PDF show it without recomputing; Word recomputes it on open, so it follows a figure that moves. All text is Unicode NFC-normalized. Image and visual captions support the bold/italic subset.
 
 #### Escaping
 
@@ -1019,7 +1019,7 @@ An endnote can carry the figures behind a claim as a table under its text:
 }
 ```
 
-The table takes everything the `table` component does — column widths, borders, cell defaults, the theme's `componentDefaults.table` — except in its cells, which hold text: no component, comment or revision, since a component could declare notes of its own and a note cannot hold a note. It is as wide as the text its note belongs to, and comes after the note's text, whose first paragraph carries the note's number.
+The table takes everything the `table` component does — column widths, borders, cell defaults, the theme's `componentDefaults.table` — except in its cells, which hold text: no component, comment or revision, since a component could declare notes of its own and a note cannot hold a note. Its rows take no `revision` either, so `rows[]` keeps `cantSplit` and `tableHeader` only. It is as wide as the text its note belongs to, and comes after the note's text, whose first paragraph carries the note's number.
 
 Rules worth knowing:
 

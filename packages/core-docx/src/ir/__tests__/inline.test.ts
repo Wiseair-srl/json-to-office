@@ -221,6 +221,16 @@ describe('bracket syntaxes', () => {
     ]);
   });
 
+  it('keeps a closing parenthesis inside the title', () => {
+    const nodes = parseInline('see [x](https://a.test "Read (more)") now', {
+      base,
+      hyperlinks: true,
+    });
+    expect(shape(nodes)).toEqual(['see ', '<link https://a.test>', ' now']);
+    const link = nodes[1];
+    expect(link.kind === 'hyperlink' && link.tooltip).toBe('Read (more)');
+  });
+
   it('leaves a target that only looks titled as it was written', () => {
     const [link] = parseInline('[x](https://x.test/a b "c" d)', {
       base,
