@@ -316,6 +316,8 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     'efa538ec44ef2d27cd8f107cfea7ba945829fa56b681a692f3ece23d011ecbdb',
   'links/query-and-fragment':
     'e89af0851e5d9cd64ddc301476b862a36932f596766e41318a3efc96e8af0954',
+  'links/with-tooltip':
+    'c332b3cbffc915378bfa966bb518ca6a3a05cb25ff28ac486e40d78f69190ffa',
   'links/internal-anchor':
     'c6c98a575ee361f8d4fb5f4a41e5bd4af2a9ae92e224777760733dd986097184',
   'links/mixed-internal-and-external':

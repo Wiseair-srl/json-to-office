@@ -751,6 +751,11 @@ export interface DocxIrChartSeries {
 export interface DocxIrHyperlink {
   kind: 'hyperlink';
   target: DocxIrHyperlinkTarget;
+  /**
+   * The link's ScreenTip: what a reader shows when the pointer is over it.
+   * Word reads the first 260 characters.
+   */
+  tooltip?: string;
   children: DocxIrInline[];
 }
 

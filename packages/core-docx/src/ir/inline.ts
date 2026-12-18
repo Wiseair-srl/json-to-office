@@ -136,6 +136,15 @@ function decodeEscapes(text: string): string {
 const LINK = /\[([^\]]+)\]\(([^)]+)\)/g;
 
 /**
+ * A link destination followed by a title, as Markdown writes one:
+ * `target "title"` or `target 'title'`. The title is the link's ScreenTip.
+ *
+ * The target is one unbroken word, so a destination that holds a space — which
+ * has always gone to the relationship as written — is not cut at it.
+ */
+const TITLED_TARGET = /^(\S+)\s+(?:"([^"]*)"|'([^']*)')\s*$/;
+
+/**
  * The shape of a placeholder name: an identifier, optionally followed by a
  * `:argument` (`{PAGE}`, `{SEQ:figure}`).
  *
@@ -524,7 +533,11 @@ function parseLinks(
     // sentinel wherever the author escaped a metacharacter inside the URL.
     // Nothing downstream decodes a target — it goes to the relationship as-is —
     // so it has to be decoded here.
-    const target = decodeEscapes(match[2]);
+    const titled = TITLED_TARGET.exec(match[2]);
+    const target = decodeEscapes(titled ? titled[1] : match[2]);
+    const tooltip = titled
+      ? decodeEscapes(titled[2] ?? titled[3] ?? '').trim()
+      : '';
     out.push({
       kind: 'hyperlink',
       // A `#anchor` target names a bookmark in this document and needs no
@@ -532,6 +545,7 @@ function parseLinks(
       target: target.startsWith('#')
         ? { kind: 'bookmark', anchor: target.slice(1) }
         : { kind: 'external', url: target },
+      ...(tooltip ? { tooltip } : {}),
       children: parseDecorated(linkText, options),
     });
   }

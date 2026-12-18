@@ -344,6 +344,12 @@ function checkInline(inline: DocxIrInline, path: string, scope: Scope): void {
       ) {
         scope.add(`${path}.target.url`, 'expected a non-empty url');
       }
+      if (
+        inline.tooltip !== undefined &&
+        (typeof inline.tooltip !== 'string' || inline.tooltip.trim() === '')
+      ) {
+        scope.add(`${path}.tooltip`, 'expected a non-empty string');
+      }
       inline.children.forEach((child, i) =>
         checkInline(child, `${path}.children[${i}]`, scope)
       );
