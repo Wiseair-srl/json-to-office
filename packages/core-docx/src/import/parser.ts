@@ -102,6 +102,8 @@ export interface ParsedDocx {
   ir: DocxIR;
   /** What the IR could not hold, and what was done about each. */
   findings: ImportFinding[];
+  /** The style a paragraph with no `w:pStyle` takes. */
+  defaultParagraphStyleId?: string;
 }
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -143,6 +145,7 @@ class Parser {
   private styleNames = new Map<string, string>();
   private numberingRefs = new Set<string>();
   private tableStyles = new Map<string, ImportedTableStyle>();
+  defaultParagraphStyleId: string | undefined;
   /** The part being read, for relationship lookups. */
   private part = '';
   /** A rough position, for findings. */
@@ -323,6 +326,12 @@ class Parser {
       if (type === 'paragraph' || type === 'character') {
         this.styleIds.add(id);
         this.styleNames.set(id, name);
+      }
+      if (
+        type === 'paragraph' &&
+        ['1', 'true', 'on'].includes(style.attrs['w:default'] ?? '')
+      ) {
+        this.defaultParagraphStyleId = id;
       }
     }
     for (const style of all) {
@@ -1985,5 +1994,11 @@ export function parseDocx(
   });
   const parser = new Parser(pkg);
   const ir = parser.parse();
-  return { ir, findings: parser.findings.list };
+  return {
+    ir,
+    findings: parser.findings.list,
+    ...(parser.defaultParagraphStyleId
+      ? { defaultParagraphStyleId: parser.defaultParagraphStyleId }
+      : {}),
+  };
 }

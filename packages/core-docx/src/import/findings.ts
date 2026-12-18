@@ -110,6 +110,14 @@ const DECISIONS = {
   comment: ['approximate', 'Comment: attached to its paragraph'],
   bookmark: ['drop', 'Bookmark with nothing pointing at it'],
   'floating-shape': ['approximate', 'Floating text box position'],
+  'inline-object': [
+    'approximate',
+    'Picture or text box inside a line of text: placed after the paragraph',
+  ],
+  'note-placement': [
+    'drop',
+    'Footnote or endnote outside a paragraph or list, where notes cannot be authored',
+  ],
   'toc-options': ['approximate', 'Table of contents option'],
 } as const satisfies Record<string, readonly [ImportOutcome, string]>;
 
