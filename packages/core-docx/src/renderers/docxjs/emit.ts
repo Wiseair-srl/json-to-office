@@ -236,6 +236,21 @@ export function runOptions(
       : undefined;
   }
   if (formatting.strike !== undefined) options.strike = formatting.strike;
+  if (formatting.doubleStrike !== undefined) {
+    options.doubleStrike = formatting.doubleStrike;
+  }
+  if (formatting.superScript) options.superScript = true;
+  if (formatting.subScript) options.subScript = true;
+  if (formatting.highlight !== undefined) {
+    options.highlight = formatting.highlight;
+  }
+  if (formatting.shading) {
+    options.shading = {
+      type: formatting.shading.pattern ?? 'clear',
+      color: formatting.shading.color?.hex ?? 'auto',
+      fill: formatting.shading.fill.hex,
+    };
+  }
   if (formatting.allCaps !== undefined) options.allCaps = formatting.allCaps;
   if (formatting.smallCaps !== undefined)
     options.smallCaps = formatting.smallCaps;
@@ -283,6 +298,7 @@ export function inlineChildren(
           new TextRun({
             text: child.text,
             ...runOptions(child.formatting),
+            ...(child.styleId ? { style: child.styleId } : {}),
             ...breakOption(),
           })
         );

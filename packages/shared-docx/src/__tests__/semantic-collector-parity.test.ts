@@ -21,6 +21,11 @@ const document = (child: Record<string, unknown>) => ({
 /** One offending document per semantic rule, with the phrase it must report. */
 const OFFENDERS: [string, Record<string, unknown>, string][] = [
   [
+    'inline span with a misspelt key',
+    { name: 'paragraph', props: { text: 'a [b]{colour=C00000}' } },
+    'Unknown attribute "colour"',
+  ],
+  [
     'image with two sources',
     { name: 'image', props: { path: 'a.png', base64: 'AAAA' } },
     'only one source',

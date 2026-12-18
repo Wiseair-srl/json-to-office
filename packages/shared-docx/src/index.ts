@@ -399,6 +399,23 @@ export type {
 // compiler and the renderer's formula check
 export { INLINE_MATH_PATTERN, collectFormulas, inlineMathSpans } from './math';
 export type { FormulaSite, InlineMathSpan } from './math';
+export {
+  InlineSpanError,
+  SPAN_ATTRIBUTE_KEYS,
+  collectInlineSpanIssues,
+  inlineSpanErrors,
+  parseSpanAttributes,
+  scanSpans,
+} from './inlineSpans';
+export type {
+  InlineSpan,
+  InlineSpanIssue,
+  OpaqueRange,
+  SpanAttributeKey,
+  SpanAttributeOptions,
+  SpanAttributes,
+  SpanRunFormatting,
+} from './inlineSpans';
 
 // Renderer-discriminated schema profiles
 export {

@@ -433,3 +433,162 @@ describe('recognising syntax without parsing it', () => {
     expect(containsUnsupportedSyntax('[a](b) {C} [@d] [^e]')).toBeUndefined();
   });
 });
+
+describe('attribute spans', () => {
+  /** Runs as `text|key=value,…`, with the character style as `.id`. */
+  function runs(nodes: DocxIrInline[]): string[] {
+    return nodes.flatMap((node) => {
+      if (node.kind === 'hyperlink') return runs(node.children);
+      if (node.kind !== 'text') return [`<${node.kind}>`];
+      const marks = Object.entries(node.formatting ?? {})
+        .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+        .join(',');
+      return [`${node.text}|${node.styleId ? `.${node.styleId}` : ''}${marks}`];
+    });
+  }
+
+  it('applies direct attributes to the bracketed text only', () => {
+    expect(
+      runs(parseInline('at [12 µg/m]{color=C00000 size=14} now', { base }))
+    ).toEqual([
+      'at |',
+      '12 µg/m|color={"hex":"C00000"},sizeHalfPoints=28',
+      ' now|',
+    ]);
+  });
+
+  it('names a character style and states what it sets', () => {
+    const resolveCharacterStyle = (name: string) =>
+      name === 'warning'
+        ? { styleId: 'Warning', formatting: { color: { hex: 'C00000' } } }
+        : undefined;
+    expect(
+      runs(
+        parseInline('The value [exceeds]{.warning} it', {
+          base: { color: { hex: '000000' } },
+          resolveCharacterStyle,
+        })
+      )
+    ).toEqual([
+      'The value |color={"hex":"000000"}',
+      'exceeds|.Warningcolor={"hex":"C00000"}',
+      ' it|color={"hex":"000000"}',
+    ]);
+  });
+
+  it('lets a direct attribute beat the character style', () => {
+    const [run] = parseInline('[x]{.warning color=00FF00}', {
+      base,
+      resolveCharacterStyle: () => ({
+        styleId: 'Warning',
+        formatting: { color: { hex: 'C00000' }, smallCaps: true },
+      }),
+    });
+    expect(run).toMatchObject({
+      styleId: 'Warning',
+      formatting: { color: { hex: '00FF00' }, smallCaps: true },
+    });
+  });
+
+  it('maps every key onto its run formatting field', () => {
+    const [run] = parseInline(
+      '[x]{highlight=yellow shade=EEEEEE font="Times New Roman" underline=double strike=true script=super caps=small spacing=1.5 scale=90 lang=en-GB noproof=true}',
+      { base }
+    );
+    expect(run).toEqual({
+      kind: 'text',
+      text: 'x',
+      formatting: {
+        highlight: 'yellow',
+        shading: { fill: { hex: 'EEEEEE' } },
+        fontFamily: 'Times New Roman',
+        underline: { type: 'double' },
+        strike: true,
+        superScript: true,
+        smallCaps: true,
+        characterSpacingTwentieths: 30,
+        scalePercent: 90,
+        language: 'en-GB',
+        noProof: true,
+      },
+    });
+  });
+
+  it('keeps decorators working inside and around a span', () => {
+    expect(
+      emphasis(parseInline('**a [b *c*]{color=C00000} d**', { base }))
+    ).toEqual(['b', 'b', 'bi', 'b']);
+  });
+
+  it('keeps the span colour on text a decorator made bold', () => {
+    const nodes = parseInline('[**x**]{color=C00000}', {
+      base: { color: { hex: '000000' } },
+      boldColor: { hex: '0000FF' },
+    });
+    expect(nodes).toMatchObject([{ formatting: { color: { hex: 'C00000' } } }]);
+  });
+
+  it('wraps a link, which needs brackets counted rather than matched', () => {
+    const nodes = parseInline(
+      'see [[the docs](https://x.test)]{color=C00000}',
+      {
+        base,
+        hyperlinks: true,
+      }
+    );
+    expect(shape(nodes)).toEqual(['see ', '<link https://x.test>']);
+    expect(runs(nodes)).toEqual(['see |', 'the docs|color={"hex":"C00000"}']);
+  });
+
+  it('reads a span inside a link text', () => {
+    const nodes = parseInline('[a [b]{size=20}](https://x.test)', {
+      base,
+      hyperlinks: true,
+    });
+    expect(runs(nodes)).toEqual(['a |', 'b|sizeHalfPoints=40']);
+  });
+
+  it('resolves a placeholder inside a span', () => {
+    const nodes = parseInline('page [{PAGE}]{color=C00000}', {
+      base,
+      resolvePlaceholder: () => ({ kind: 'field', instruction: 'PAGE' }),
+    });
+    expect(nodes[1]).toMatchObject({
+      kind: 'field',
+      formatting: { color: { hex: 'C00000' } },
+    });
+  });
+
+  it('leaves a placeholder, a set and an escaped span as they were', () => {
+    expect(shape(parseInline('[x]{PAGE} [y]{0, 1}', { base })).join('')).toBe(
+      '[x]{PAGE} [y]{0, 1}'
+    );
+    expect(shape(parseInline('\\[x\\]{.y}', { base }))).toEqual(['[x]{.y}']);
+  });
+
+  it('does not read a formula as a span', () => {
+    const nodes = parseInline('\\(\\sqrt[3]{.5}\\)', { base, math: true });
+    expect(nodes).toEqual([{ kind: 'math', latex: '\\sqrt[3]{.5}' }]);
+  });
+
+  it('keeps an authored private-use character next to a span', () => {
+    expect(shape(parseInline('\uE001 [x]{size=10} \uE001', { base }))).toEqual([
+      '\uE001 ',
+      'x',
+      ' \uE001',
+    ]);
+  });
+
+  it.each([
+    ['[x]{colour=C00000}', /Unknown attribute "colour"/],
+    ['[x]{.missing}', /Unknown character style "missing"/],
+    ['[x]{color=red}', /color="red" is not/],
+    ['[x]{size=big}', /size="big" is not/],
+    ['[x]{color=C00000 color=00FF00}', /given twice/],
+    ['[x]{.a .b}', /More than one character style/],
+    ['[a [b]{.x} c]{size=10}', /cannot hold another span/],
+    ['[x]{size=10 oops}', /Cannot read "oops"/],
+  ])('refuses %s rather than printing it', (text, message) => {
+    expect(() => parseInline(text, { base })).toThrow(message);
+  });
+});

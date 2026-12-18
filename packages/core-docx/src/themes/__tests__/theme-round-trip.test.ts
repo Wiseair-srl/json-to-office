@@ -76,6 +76,7 @@ const COMPLETE: ThemeConfigJson = {
     },
   },
   styles: { normal: { fontSize: 10 } },
+  characterStyles: { warning: { color: '#C00000' } },
   componentDefaults: { heading: { level: 2 } },
   noProofWords: ['Wiseair'],
 };
