@@ -550,6 +550,44 @@ const GENERATED =
  * ------------------------------------------------------------------ */
 
 /**
+ * Remove from a parsed document what saving it again changes by itself.
+ *
+ * A word processor tags runs with a proofing language and a no-proofing
+ * flag of its own, writes a link's address in its canonical form
+ * (`https://example.com` gains a slash) and renames a sequence's identifier
+ * by its own casing, and drops the name a table of contents is filed under.
+ * None of that is an edit, and all of it would read as
+ * one in every paragraph it touches.
+ */
+function settleVolatile(value: unknown): void {
+  if (Array.isArray(value)) {
+    value.forEach(settleVolatile);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const node = value as Record<string, any>;
+  // On runs, and on the styles and defaults runs take them from.
+  delete node.language;
+  delete node.noProof;
+  // The name a table of contents is filed under does not survive a save, and
+  // it is what tells its title from a paragraph that happens to precede it.
+  if (node.kind === 'toc') delete node.alias;
+  if (node.kind === 'field' && typeof node.instruction === 'string') {
+    node.instruction = node.instruction.replace(
+      /^(\s*SEQ\s+)(\S+)/i,
+      (_: string, lead: string, name: string) => lead + name.toLowerCase()
+    );
+  } else if (node.kind === 'hyperlink' && node.target?.kind === 'external') {
+    try {
+      node.target.url = new URL(node.target.url).href;
+    } catch {
+      // Not an absolute address: nothing rewrites it.
+    }
+  }
+  Object.values(node).forEach(settleVolatile);
+}
+
+/**
  * Compare an edited `.docx` with the document it was generated from and
  * propose the edits as patches against that document.
  *
@@ -572,6 +610,10 @@ export async function proposeCorrections(
   );
   const parsedA = parseDocx(baselineBytes, { limits });
   const parsedB = parseDocx(editedDocx, { limits });
+  // Whatever a word processor rewrites on save without anyone editing is
+  // taken out of both sides, so it cannot be mistaken for a correction.
+  settleVolatile(parsedA.ir);
+  settleVolatile(parsedB.ir);
   const importedA = await decompileDocx(parsedA, { promoteSpansAfter: 0 });
   const importedB = await decompileDocx(parsedB, { promoteSpansAfter: 0 });
 

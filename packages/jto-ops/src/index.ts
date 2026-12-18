@@ -155,6 +155,7 @@ export {
   VisualCompareUnavailableError,
   compareDocx,
   compareDocxPairs,
+  resaveDocx,
   comparePageImages,
   diffImage,
   parsePpm,
