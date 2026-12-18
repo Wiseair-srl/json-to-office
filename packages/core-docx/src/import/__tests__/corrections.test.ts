@@ -69,6 +69,24 @@ describe('proposeCorrections', () => {
     expect(result.unapplied).toEqual([]);
   });
 
+  it('takes what a word processor rewrites on save for no edit at all', async () => {
+    const result = await proposeCorrections(
+      source(),
+      await edited((xml) =>
+        xml
+          // A proofing language on every run.
+          .replace(
+            /<w:r><w:t/g,
+            '<w:r><w:rPr><w:lang w:val="en-US"/></w:rPr><w:t'
+          )
+          // The name the table of contents is filed under.
+          .replace(/<w:alias [^>]*\/>/g, '')
+      )
+    );
+    expect(result.patches).toEqual([]);
+    expect(result.unapplied).toEqual([]);
+  });
+
   it('turns a reworded sentence into a patch on the prop that holds it', async () => {
     const result = await proposeCorrections(
       source(),

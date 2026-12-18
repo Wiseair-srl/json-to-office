@@ -374,6 +374,63 @@ export async function renderDocxPages(
   }
 }
 
+/**
+ * Open every document in LibreOffice and save it again as `.docx`, with no
+ * edit in between: what a file looks like after a round through a word
+ * processor. The importer has to read the result the way it reads the
+ * original, or every untouched paragraph would look corrected.
+ *
+ * Returns `undefined` in place of a document LibreOffice did not write.
+ */
+export async function resaveDocx(
+  documents: readonly Uint8Array[]
+): Promise<Array<Uint8Array | undefined>> {
+  if (documents.length === 0) return [];
+  const { soffice } = await resolveBinaries();
+  if (!soffice) {
+    throw new VisualCompareUnavailableError(['LibreOffice (soffice)']);
+  }
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jto-resave-'));
+  try {
+    const source = path.join(dir, 'in');
+    const saved = path.join(dir, 'out');
+    await fs.mkdir(source);
+    await fs.mkdir(saved);
+    const inputs: string[] = [];
+    for (const [index, bytes] of documents.entries()) {
+      const input = path.join(source, `d${index}.docx`);
+      await fs.writeFile(input, bytes);
+      inputs.push(input);
+    }
+    await run(
+      soffice,
+      [
+        '--headless',
+        '--norestore',
+        '--nolockcheck',
+        '--nodefault',
+        `-env:UserInstallation=${pathToFileURL(path.join(dir, 'profile')).href}`,
+        '--convert-to',
+        'docx:MS Word 2007 XML',
+        '--outdir',
+        saved,
+        ...inputs,
+      ],
+      SOFFICE_TIMEOUT_MS + SOFFICE_TIMEOUT_PER_FILE_MS * documents.length
+    );
+    return await Promise.all(
+      documents.map((_, index) =>
+        fs.readFile(path.join(saved, `d${index}.docx`)).then(
+          (bytes) => new Uint8Array(bytes),
+          () => undefined
+        )
+      )
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * Comparison
  * ------------------------------------------------------------------ */
