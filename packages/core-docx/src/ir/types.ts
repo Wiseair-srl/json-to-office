@@ -92,6 +92,12 @@ export interface DocxIrSettings {
   updateFields: boolean;
   /** Turn on Word's track-changes mode in the produced document. */
   trackRevisions: boolean;
+  /**
+   * Mirror the margins of facing pages (`w:mirrorMargins`): on an even page
+   * the left margin and the gutter are on the right. A document setting, not
+   * a section's, which is why it is here and not on the page.
+   */
+  mirrorMargins?: boolean;
   /** Words the proofer should skip, applied as `w:noProof` on matching runs. */
   noProofWords?: string[];
 }

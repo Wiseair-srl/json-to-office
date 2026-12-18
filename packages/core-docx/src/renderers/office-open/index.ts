@@ -249,6 +249,7 @@ export async function buildDocumentOptions(
     settings: {
       updateFields: ir.settings.updateFields,
       ...(ir.settings.trackRevisions ? { trackRevisions: true } : {}),
+      ...(ir.settings.mirrorMargins ? { mirrorMargins: true } : {}),
       // A text's `\n` is a manual line break inside its paragraph, and Word
       // stretches the line before one across the whole width of a justified
       // paragraph. `w:doNotExpandShiftReturn` sets that line flush instead.
