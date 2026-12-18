@@ -437,6 +437,8 @@ async function prepareImages(
         ...(image.floating
           ? { floating: floatingOptions(image.floating) }
           : {}),
+        // Word's own lock against the mouse (docx 9.18.0).
+        ...(image.locked ? { locks: { selection: true } } : {}),
         // `altText` is deliberately not passed. docx.js would write it into
         // `wp:docPr`, and no DOCX this pipeline has ever produced carries it —
         // adding it now would rewrite every document with an alt-bearing

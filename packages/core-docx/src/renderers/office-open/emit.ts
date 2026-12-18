@@ -610,6 +610,11 @@ function pictureOptions(
     // counter. `name` stays empty, which is what the backend falls back to.
     altText: { id: String(ctx.nextDrawingId()), name: '' },
     ...(image.floating ? { floating: floatingOptions(image.floating) } : {}),
+    // `noChangeAspect` is what the backend writes when no locks are stated;
+    // naming any replaces that, so it is restated beside `noSelect`.
+    ...(image.locked
+      ? { graphicFrameLocks: { noChangeAspect: true, noSelect: true } }
+      : {}),
     // No `description` or `title`: no DOCX this pipeline has produced carries
     // `wp:docPr` alt text, and the compiler warns so the gap is visible rather
     // than silent.
