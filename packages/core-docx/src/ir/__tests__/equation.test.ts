@@ -52,7 +52,9 @@ describe('equation component', () => {
       props: { latex: 'E = mc^2' },
     });
 
-    expect(paragraph.children).toEqual([{ kind: 'math', latex: 'E = mc^2' }]);
+    expect(paragraph.children).toEqual([
+      { kind: 'math', latex: 'E = mc^2', display: { alignment: 'center' } },
+    ]);
     expect(paragraph.formatting?.alignment).toBe('center');
     // 6pt either side unless the author says otherwise.
     expect(paragraph.formatting?.spacing).toEqual({
@@ -72,6 +74,9 @@ describe('equation component', () => {
     });
 
     expect(paragraph.formatting?.alignment).toBe('left');
+    expect(paragraph.children).toEqual([
+      { kind: 'math', latex: 'x', display: { alignment: 'left' } },
+    ]);
     expect(paragraph.formatting?.spacing).toEqual({
       beforeTwips: 0,
       afterTwips: 240,

@@ -74,6 +74,28 @@ describe('equations under docxjs', () => {
     expect(paragraph).toMatch(/<w:jc w:val="center"\/>/);
     expect(paragraph.match(/<w:r>/g) ?? []).toHaveLength(0);
   });
+
+  it('writes a display equation as display math, and an inline one not', async () => {
+    const xml = await documentXml(CHILDREN);
+
+    // One `m:oMathPara`, holding the equation component's formula and saying
+    // where it sits; the formula in the sentence stays a bare `m:oMath`.
+    expect(xml.match(/<m:oMathPara>/g)).toHaveLength(1);
+    const display = xml.match(/<m:oMathPara>[\s\S]*?<\/m:oMathPara>/)![0];
+    expect(display).toContain(
+      '<m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>'
+    );
+    expect(display).toContain('<m:rad>');
+    expect(display).not.toContain('<m:nary>');
+  });
+
+  it('states the alignment the author asked for on the equation', async () => {
+    const xml = await documentXml([
+      { name: 'equation', props: { latex: 'E = mc^2', alignment: 'right' } },
+    ]);
+    expect(xml).toContain('<m:jc m:val="right"/>');
+    expect(xml).toMatch(/<w:jc w:val="(right|end)"\/>/);
+  });
 });
 
 describe('equations under office-open', () => {

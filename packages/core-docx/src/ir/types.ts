@@ -619,12 +619,18 @@ export interface DocxIrTextRun {
  *
  * Kept as the LaTeX the author wrote rather than as a tree of fractions and
  * scripts: the conversion is a backend's, the one that writes the equation,
- * and the IR stays backend-neutral. A display equation is a paragraph holding
- * this run alone, which is how Word itself tells display math from inline.
+ * and the IR stays backend-neutral.
+ *
+ * `display` makes it display math (`m:oMathPara`): an equation on a line of
+ * its own, which must then be the only thing in its paragraph. Word draws a
+ * lone `m:oMath` as display math too, but other readers do not — LibreOffice
+ * leaves one on the left at inline size — so the element says it outright.
  */
 export interface DocxIrMathRun {
   kind: 'math';
   latex: string;
+  /** Present for display math; where the equation sits across the measure. */
+  display?: { alignment: 'left' | 'center' | 'right' };
 }
 
 export interface DocxIrLineBreak {
