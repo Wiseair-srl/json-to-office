@@ -34,11 +34,14 @@ import type {
   DocxIrTableCell,
   DocxIrTableOfContents,
 } from '../ir/types';
+import { containsCrossReference, containsSpan } from '../ir/inline';
 import type { ImportConstruct, ImportFindings } from './findings';
 import {
   commonRunFormatting,
+  crossReferenceFor,
   escapeInline,
   writeInline,
+  type CrossReferenceField,
   type InlineObject,
   type InlineWriterContext,
 } from './inlineText';
@@ -78,6 +81,9 @@ export interface BlockOrigin {
   /** Ids of the IR blocks the text was read from, in order. */
   irIds: string[];
 }
+
+/** Brackets a cross-reference's stand-in; never part of a document's text. */
+const REFERENCE_MARK = '\uE000';
 
 const points = (twips: number): number => Math.round(twips * 5) / 100;
 const pixels = (emu: number): number => Math.round((emu / 9525) * 100) / 100;
@@ -282,6 +288,18 @@ export class Decompiler {
   readonly origins: BlockOrigin[] = [];
   /** Bookmarks an internal link points at: worth keeping as ids. */
   private readonly linkTargets = new Set<string>();
+  /** The marker each note of the file is written under. */
+  private readonly noteMarkers = new Map<string, string>();
+  /**
+   * Cross-references met so far. Whether one can be written as `[@id]` is
+   * only known once its target has been written, and the target may come
+   * later, so the text carries a stand-in until the whole document is there.
+   */
+  private readonly references: Array<{
+    reference: CrossReferenceField;
+    cachedText: string;
+    where: string;
+  }> = [];
   private pendingBreak: 'page' | 'column' | undefined;
   /** Width of the text area of the section being written. */
   private measureTwips = 9026;
@@ -300,6 +318,9 @@ export class Decompiler {
             this.linkTargets.add(node.target.anchor);
           }
           collect(node.children);
+        } else if (node.kind === 'field') {
+          const reference = crossReferenceFor(node.instruction);
+          if (reference) this.linkTargets.add(reference.id);
         } else if (node.kind === 'revision') collect(node.children);
       }
     };
@@ -481,7 +502,7 @@ export class Decompiler {
       children.push({ name: 'section', props, children: content });
     });
 
-    return {
+    return this.settleReferences({
       name: 'docx',
       props: {
         theme: this.derived.theme.name,
@@ -489,7 +510,66 @@ export class Decompiler {
         ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
       },
       children,
+    });
+  }
+
+  /**
+   * Replace every cross-reference stand-in with `[@id:format]`, or with the
+   * field's last calculated text where the token would not resolve: when no
+   * heading or list item of the result declares the id, and inside tracked
+   * text, which is generated literally.
+   */
+  private settleReferences(root: ImportedNode): ImportedNode {
+    if (this.references.length === 0) return root;
+    const declared = new Set<string>();
+    const declare = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(declare);
+      else if (value && typeof value === 'object') {
+        const node = value as Record<string, any>;
+        if (node.name === 'heading' && typeof node.id === 'string') {
+          declared.add(node.id);
+        }
+        if (node.name === 'list' && Array.isArray(node.props?.items)) {
+          for (const item of node.props.items) {
+            if (typeof item?.id === 'string') declared.add(item.id);
+          }
+        }
+        Object.values(node).forEach(declare);
+      }
     };
+    declare(root);
+
+    const pattern = new RegExp(`${REFERENCE_MARK}(\\d+)${REFERENCE_MARK}`, 'g');
+    const settle = (value: unknown, literal: boolean): unknown => {
+      if (typeof value === 'string') {
+        return value.replace(pattern, (mark: string, index: string) => {
+          const met = this.references[+index];
+          if (!met) return mark;
+          const { reference, cachedText, where } = met;
+          if (!literal && declared.has(reference.id)) {
+            return reference.format === 'relative'
+              ? `[@${reference.id}]`
+              : `[@${reference.id}:${reference.format}]`;
+          }
+          this.lose('field', where, 'REF');
+          return escapeInline(cachedText);
+        });
+      }
+      if (Array.isArray(value)) {
+        return value.map((entry) => settle(entry, literal));
+      }
+      if (value && typeof value === 'object') {
+        const tracked = literal || 'revision' in value;
+        return Object.fromEntries(
+          Object.entries(value).map(([key, entry]) => [
+            key,
+            settle(entry, tracked),
+          ])
+        );
+      }
+      return value;
+    };
+    return settle(root, false) as ImportedNode;
   }
 
   /* ---------------------------------------------------------------- *
@@ -783,7 +863,17 @@ export class Decompiler {
           kind === 'footnote' ? this.ir.footnotes : this.ir.endnotes
         ).find((entry) => entry.id === id);
         if (!note) return undefined;
-        const marker = `${kind === 'footnote' ? 'fn' : 'en'}${id}`;
+        // Numbered by order of appearance, not by the file's own ids, which
+        // a word processor renumbers when it saves.
+        const key = `${kind}:${id}`;
+        const prefix = kind === 'footnote' ? 'fn' : 'en';
+        if (!this.noteMarkers.has(key)) {
+          const taken = [...this.noteMarkers.keys()].filter((entry) =>
+            entry.startsWith(`${kind}:`)
+          ).length;
+          this.noteMarkers.set(key, `${prefix}${taken + 1}`);
+        }
+        const marker = this.noteMarkers.get(key)!;
         (kind === 'footnote' ? result.footnotes : result.endnotes).push({
           id: marker,
           text: this.noteText(note.children),
@@ -796,6 +886,10 @@ export class Decompiler {
         else result.breakAfter = kind;
       },
       onBookmark: (name) => result.bookmarks.push(name),
+      crossReference: (reference, cachedText) => {
+        this.references.push({ reference, cachedText, where: options.where });
+        return `${REFERENCE_MARK}${this.references.length - 1}${REFERENCE_MARK}`;
+      },
       onComment: (id) => {
         if (!result.commentIds.includes(id)) result.commentIds.push(id);
       },
@@ -1025,7 +1119,7 @@ export class Decompiler {
       ) {
         text = text.replace(/^(\s*(?:[-*]|\d+\.)) /gm, '$1\u00A0');
       }
-      props.text = text;
+      props.text = heading ? this.headingText(text, paragraph) : text;
       if (heading) {
         props.level = target.level;
         const { lineSpacing, pageBreak, ...rest } = formatting;
@@ -1259,7 +1353,8 @@ export class Decompiler {
           color: hexProp(shape.outline.color.hex),
           ...(shape.outline.widthEmu !== undefined
             ? {
-                width: Math.round((shape.outline.widthEmu / 12700) * 100) / 100,
+                // A shape's outline is authored in pixels, like its size.
+                width: pixels(shape.outline.widthEmu),
               }
             : {}),
         }
@@ -1353,7 +1448,9 @@ export class Decompiler {
     const endnotes: Array<{ id: string; text: string }> = [];
     const commentIds: number[] = [];
     const after: ImportedNode[] = [];
-    const listItems: Array<string | { text: string; level: number }> = [];
+    const listItems: Array<
+      string | { text: string; level?: number; id?: string }
+    > = [];
     items.forEach((item, index) => {
       const itemPointer = `${pointer}/props/items/${listItems.length}`;
       const inline = this.inline(item, shared.base, {
@@ -1379,17 +1476,21 @@ export class Decompiler {
       if (!inline.text.trim() && !inline.revision) return;
       const level =
         item.numbering && !item.numbering.none ? item.numbering.level : 0;
+      // A bookmark is kept only where something refers to it.
+      const id = inline.bookmarks.find((name) => this.linkTargets.has(name));
+      const bare = level === 0 && !inline.revision && !id;
       this.origins.push({
         pointer,
-        textPointer: level === 0 ? itemPointer : `${itemPointer}/text`,
+        textPointer: bare ? itemPointer : `${itemPointer}/text`,
         irIds: [item.id],
       });
       listItems.push(
-        level === 0 && !inline.revision
+        bare
           ? inline.text
           : {
               text: inline.text,
-              level,
+              ...(level > 0 || inline.revision ? { level } : {}),
+              ...(id ? { id } : {}),
               ...(inline.revision ? { revision: inline.revision } : {}),
             }
       );
@@ -1398,7 +1499,7 @@ export class Decompiler {
     if (listItems.length === 0) return after;
 
     const usedLevels = new Set(
-      listItems.map((item) => (typeof item === 'string' ? 0 : item.level))
+      listItems.map((item) => (typeof item === 'string' ? 0 : item.level ?? 0))
     );
     const levels = (definition?.levels ?? [])
       .filter((level) => usedLevels.has(level.level))
@@ -1645,6 +1746,61 @@ export class Decompiler {
     };
   }
 
+  /**
+   * A heading's text as the generator will read it.
+   *
+   * A heading goes through the inline parser only when its text carries a
+   * decorator, a span or a cross-reference. Any other is generated character
+   * for character, where an escape would show its backslash and a link its
+   * brackets, so such a heading is written as its plain text.
+   */
+  private headingText(written: string, paragraph: DocxIrParagraph): string {
+    const parsed = (text: string): boolean =>
+      /[*_]/.test(text) ||
+      containsSpan(text) ||
+      containsCrossReference(text) ||
+      text.includes(REFERENCE_MARK);
+    if (parsed(written)) return written;
+    const plain = plainText(paragraph.children);
+    return parsed(plain) ? written : plain;
+  }
+
+  /**
+   * The columns whose width was never stated, when that can be told.
+   *
+   * An unstated column takes a share of what the stated ones leave of the
+   * measure. A share that falls on half a twip is written twice with
+   * different rounding, floored in the grid and rounded in every cell, and no
+   * stated width gives both numbers back. So columns whose cells all say one
+   * twip more than the grid are left unstated again, provided the share they
+   * would then be given is exactly that half.
+   */
+  private unstatedColumns(
+    gridTwips: number[],
+    cellsOf: (column: number) => DocxIrTableCell[]
+  ): Set<number> {
+    const halves = new Set<number>();
+    gridTwips.forEach((width, column) => {
+      const stated = cellsOf(column)
+        .map((cell) => cell.widthTwips)
+        .filter((value): value is number => value !== undefined);
+      if (stated.length > 0 && stated.every((value) => value === width + 1)) {
+        halves.add(column);
+      }
+    });
+    if (halves.size === 0 || halves.size === gridTwips.length) {
+      return new Set();
+    }
+    const statedTotal = gridTwips.reduce(
+      (sum, width, column) => (halves.has(column) ? sum : sum + width),
+      0
+    );
+    const share = (this.measureTwips - statedTotal) / halves.size;
+    return [...halves].every((column) => share === gridTwips[column] + 0.5)
+      ? halves
+      : new Set();
+  }
+
   private table(table: DocxIrTable, pointer: string): ImportedNode {
     // Place every cell on the grid: a merged cell takes the columns it spans.
     const columnCount = Math.max(
@@ -1683,12 +1839,24 @@ export class Decompiler {
       gridValues.length > 0 &&
       Math.max(...gridValues) - Math.min(...gridValues) <= 1;
     const columns: Array<Record<string, any>> = [];
+    const rowsOf = (column: number): DocxIrTableCell[] =>
+      grid
+        .map((row) => row[column])
+        .filter(
+          (cell): cell is DocxIrTableCell =>
+            cell !== undefined && (cell.columnSpan ?? 1) === 1
+        );
+    const unstated = evenPercentGrid
+      ? new Set<number>()
+      : this.unstatedColumns(gridValues, rowsOf);
     for (let column = 0; column < columnCount; column += 1) {
       const entry: Record<string, any> = {};
       const width = table.columnGrid.values[column];
       // A table sized in percent with an even grid is one whose columns
       // were never sized: stating widths would fix it to a measure instead.
-      if (width && !evenPercentGrid) entry.width = points(width);
+      if (width && !evenPercentGrid && !unstated.has(column)) {
+        entry.width = points(width);
+      }
       if (hasHeader) {
         entry.header = this.cell(
           table,

@@ -53,10 +53,6 @@ export const DOCX_IMPORT_KNOWN_GAPS: Record<string, number> = {
   // nested-table:approximate×1,table-cell-blocks:approximate×1
   'blocks/text-box-nested-columns-widths': 0.1,
   // not reported
-  'blocks/text-box-shape': 0.5,
-  // not reported
-  'blocks/text-box-shape-conflicting-borders': 0.4,
-  // not reported
   'blocks/text-box-shape-fill-and-padding': 0.95,
   // inline-object:approximate×1
   'chart/in-text-box': 0,
@@ -68,12 +64,6 @@ export const DOCX_IMPORT_KNOWN_GAPS: Record<string, number> = {
   'drawings/native-visual-pictures': 0.4,
   // drawing-group:drop×3
   'drawings/native-visual-placed': 0,
-  // field:approximate×8
-  'headings/cross-reference-formats': 0.9,
-  // field:approximate×4
-  'headings/cross-reference-list-item': 0.9,
-  // field:approximate×3
-  'headings/cross-reference-unresolved': 0.95,
   // run-formatting:approximate×3
   'headings/decorators-in-text': 0.95,
   // not reported
@@ -81,11 +71,7 @@ export const DOCX_IMPORT_KNOWN_GAPS: Record<string, number> = {
   // not reported
   'headings/header-footer-link-to-previous': 0.95,
   // not reported
-  'headings/internal-link-in-heading-and-list': 0.5,
-  // not reported
   'headings/level-default-and-empty-text': 0.45,
-  // field:approximate×1
-  'headings/links-mixed-inline': 0.95,
   // not reported
   'headings/toc-cached-numbered-entries': 0.95,
   // not reported
@@ -99,15 +85,9 @@ export const DOCX_IMPORT_KNOWN_GAPS: Record<string, number> = {
   // toc-options:approximate×1
   'headings/toc-page-numbers': 0.95,
   // not reported
-  'links/in-heading': 0.15,
-  // field:approximate×4
-  'lists/item-cross-references': 0.95,
-  // not reported
   'lists/marker-font': 0.9,
   // tracked-change:approximate×4
   'tables/row-revisions': 0.95,
-  // not reported
-  'text/decorators-edge-cases': 0.95,
   // text-frame:approximate×2
   'text/floating-frame': 0,
   // not reported
