@@ -1,5 +1,21 @@
 # @json-to-office/mcp-server
 
+## 7.11.0
+
+### Minor Changes
+
+- 24ec024: A new `signature-line` component draws Word's line for a digital signature: an X, the line, and the signer's name and title under it. It takes `signer`, `signerTitle`, `signerEmail`, `showSignDate`, `allowComments`, `alignment` and `spacing`, and the document is written unsigned, to be signed in Word for Windows. Only the default `docxjs` renderer draws it; `office-open` refuses it by name.
+
+### Patch Changes
+
+- Updated dependencies [8ab14c6]
+- Updated dependencies [fb3d846]
+- Updated dependencies [f8e10fb]
+- Updated dependencies [89d78a2]
+- Updated dependencies [45b199f]
+- Updated dependencies [24ec024]
+  - @json-to-office/shared-docx@7.11.0
+
 ## 7.10.6
 
 ### Patch Changes
