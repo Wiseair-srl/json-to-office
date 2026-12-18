@@ -228,9 +228,25 @@ export interface DocxCompileResult {
    * IR stays the same with or without it.
    */
   imageOrigins: ImageOrigins;
+  /** The component and string each text paragraph of `ir` was lowered from. */
+  blockOrigins: BlockOrigins;
 }
 
 /** The node each image in the IR came from, for the render manifest. */
+/**
+ * Where the text of an IR paragraph was authored: the component, and the
+ * string under it that holds the text. Keyed by the paragraph's id.
+ *
+ * Like `ImageOrigins`, kept beside the IR rather than in it. This is what
+ * lets an edit found in a generated `.docx` name the node of the JSON to
+ * change, without anything being written into the file.
+ */
+export interface BlockTextOrigin extends NodeOrigin {
+  /** Slash path from the component to the string, e.g. `props/items/2`. */
+  textPath: string;
+}
+export type BlockOrigins = Map<string, BlockTextOrigin>;
+
 export type ImageOrigins = WeakMap<
   DocxIrImageRun | DocxIrDrawingPicture,
   NodeOrigin
@@ -326,6 +342,7 @@ interface CompileContext {
   images: ImageResources;
   /** Where each image run and group picture came from. */
   imageOrigins: ImageOrigins;
+  blockOrigins: BlockOrigins;
   /**
    * When this document was generated.
    *
@@ -380,6 +397,7 @@ export function compileDocument(
     tocEntries: outline.entries,
     images,
     imageOrigins: new WeakMap(),
+    blockOrigins: new Map(),
     generatedAt: structure.metadata.date,
   };
 
@@ -458,7 +476,19 @@ export function compileDocument(
     warnings: ctx.warnings,
     unsupported: ctx.unsupported,
     imageOrigins: ctx.imageOrigins,
+    blockOrigins: ctx.blockOrigins,
   };
+}
+
+/** Remember which component, and which string of it, a paragraph came from. */
+function recordBlockOrigin(
+  ctx: CompileContext,
+  paragraphId: string,
+  component: ComponentDefinition,
+  textPath: string
+): void {
+  const origin = nodeOrigin(component);
+  if (origin) ctx.blockOrigins.set(paragraphId, { ...origin, textPath });
 }
 
 /** Remember which component an image run or a group's pictures came from. */
@@ -1340,6 +1370,7 @@ function compileParagraph(
   // A paragraph is a bookmark target only when the author asked for one, and
   // the id is a prop — unlike a heading, whose id sits on the component.
   const bookmarkName = typeof props.id === 'string' ? props.id : undefined;
+  recordBlockOrigin(ctx, scope.id, component, 'props/text');
 
   return [
     paragraphNode(scope, children, {
@@ -1393,6 +1424,8 @@ function compileHeading(
     dedupeBookmarkId(slugifyBookmarkText(text), (id) =>
       ctx.bookmarkNames.has(id)
     );
+
+  recordBlockOrigin(ctx, scope.id, component, 'props/text');
 
   return [
     paragraphNode(scope, children, {
@@ -2734,6 +2767,15 @@ function compileList(
       }
     } else {
       ctx.features.require('revisions', itemPath);
+    }
+    // A paragraph lowered as a markdown list has no `items` to point at.
+    if (!explicitLevels) {
+      recordBlockOrigin(
+        ctx,
+        `${scope.id}:i${index}`,
+        component,
+        `props/items/${index}${typeof item === 'object' ? '/text' : ''}`
+      );
     }
 
     blocks.push(
@@ -5229,6 +5271,38 @@ function compileTable(
       )
     ),
   ];
+
+  // Each cell's text, back to the string that holds it. Only the column
+  // shape has one string per cell to point at.
+  if (Array.isArray(props.columns)) {
+    const cellPath = (column: number, slot: string): string | undefined => {
+      const cell = (props.columns[column] ?? {})[slot.split('/')[0]];
+      const holder = slot.includes('/')
+        ? cell?.[Number(slot.split('/')[1])]
+        : cell;
+      const content = holder?.content;
+      if (typeof content === 'string') {
+        return `props/columns/${column}/${slot}/content`;
+      }
+      if (content?.name === 'paragraph') {
+        return `props/columns/${column}/${slot}/content/props/text`;
+      }
+      return undefined;
+    };
+    rows.forEach((row, rowIndex) => {
+      const body = model.header ? rowIndex - 1 : rowIndex;
+      row.cells.forEach((cell, column) => {
+        const first = cell.children[0];
+        const textPath = cellPath(
+          column,
+          body < 0 ? 'header' : `cells/${body}`
+        );
+        if (first?.kind === 'paragraph' && textPath) {
+          recordBlockOrigin(ctx, first.id, component, textPath);
+        }
+      });
+    });
+  }
 
   ctx.features.require('tables', path);
 
