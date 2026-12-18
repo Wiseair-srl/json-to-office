@@ -6,6 +6,11 @@ import {
 } from '@json-to-office/jto-ops';
 import { createGenerateCommand } from './commands/generate.js';
 import { createDiffCommand } from './commands/diff.js';
+import {
+  createCompareCommand,
+  createCorrectionsCommand,
+  createImportCommand,
+} from './commands/import.js';
 import { createValidateCommand } from './commands/validate.js';
 import { createSchemasCommand } from './commands/schemas.js';
 import { createDiscoverCommand } from './commands/discover.js';
@@ -30,6 +35,10 @@ function registerFormatCommands(
   // Tracked-change redlines are DOCX-only (no PPTX visual diff yet)
   if (adapter.name === 'docx') {
     parent.addCommand(createDiffCommand(adapter));
+    // Reading a .docx back: import, Word corrections, visual comparison.
+    parent.addCommand(createImportCommand());
+    parent.addCommand(createCorrectionsCommand());
+    parent.addCommand(createCompareCommand());
   }
   parent.addCommand(createValidateCommand(adapter));
   parent.addCommand(createSchemasCommand(adapter));

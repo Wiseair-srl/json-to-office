@@ -28,6 +28,40 @@ export {
 } from './renderers/registry';
 export { UncompiledComponentError } from './core/generateFromIr';
 
+// Importing a .docx as authoring JSON, and bringing Word corrections back.
+// The IR the importer reads into stays internal, like the compiler's.
+export {
+  DEFAULT_IMPORT_LIMITS,
+  DocxImportError,
+  decideImport,
+  importDocx,
+  summarizeFindings,
+} from './import';
+export type {
+  BlockOrigin,
+  DocxImportErrorCode,
+  DocxImportLimits,
+  ImportConstruct,
+  ImportDocxOptions,
+  ImportFinding,
+  ImportOutcome,
+  ImportReport,
+  ImportedDocx,
+  ImportedNode,
+} from './import';
+export {
+  applyCorrections,
+  diffWords,
+  proposeCorrections,
+} from './import/corrections';
+export type {
+  CorrectionPatch,
+  CorrectionsResult,
+  ProposeCorrectionsOptions,
+  TextChange,
+  UnappliedEdit,
+} from './import/corrections';
+
 // Formulas: whether the selected renderer can write each one, path-addressed.
 export { checkDocxFormulas } from './core/formulaCheck';
 

@@ -29,6 +29,22 @@ export {
   type RenderManifestPart,
 } from '@json-to-office/core-docx';
 
+// Importing a .docx, and bringing corrections made in Word back
+export {
+  DocxImportError,
+  applyCorrections,
+  importDocx,
+  proposeCorrections,
+  type CorrectionPatch,
+  type CorrectionsResult,
+  type ImportDocxOptions,
+  type ImportFinding,
+  type ImportReport,
+  type ImportedDocx,
+  type ProposeCorrectionsOptions,
+  type UnappliedEdit,
+} from '@json-to-office/core-docx';
+
 // Renderer selection
 export type { DocxRendererId } from '@json-to-office/core-docx';
 export type {
