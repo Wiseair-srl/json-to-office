@@ -1,0 +1,1444 @@
+/**
+ * DocxIR → authoring JSON.
+ *
+ * This is where the heuristics live. The parser said what the document is in
+ * Office terms; this says how an author would have written it: which
+ * paragraphs are headings, which runs of numbered paragraphs are one list,
+ * what a row of cells is as a column-major table.
+ *
+ * Two style resolvers drive every decision. `source` is what the imported
+ * document's styles give a paragraph; `generated` is what the derived theme
+ * will give the same paragraph when the JSON is generated again. A prop is
+ * written exactly when the two disagree, so the JSON carries the difference
+ * from its style and nothing else, and a theme that was derived imperfectly
+ * costs readability rather than fidelity.
+ *
+ * Whatever the authoring schema has no prop for goes through the same
+ * decision point the parser uses (`ImportFindings`).
+ */
+
+import type {
+  DocxIR,
+  DocxIrBlock,
+  DocxIrBorder,
+  DocxIrFloating,
+  DocxIrImageRun,
+  DocxIrInline,
+  DocxIrNumberingLevel,
+  DocxIrParagraph,
+  DocxIrParagraphFormatting,
+  DocxIrRunFormatting,
+  DocxIrSection,
+  DocxIrShapeRun,
+  DocxIrTable,
+  DocxIrTableCell,
+  DocxIrTableOfContents,
+} from '../ir/types';
+import type { ImportConstruct, ImportFindings } from './findings';
+import {
+  commonRunFormatting,
+  escapeInline,
+  writeInline,
+  type InlineObject,
+  type InlineWriterContext,
+} from './inlineText';
+import { plainText } from './parser';
+import {
+  isOn,
+  mergeParagraphFormatting,
+  sameRunValue,
+  type RunKey,
+  type StyleResolver,
+} from './styles';
+import {
+  lineSpacingProp,
+  pageMargins,
+  pageSize,
+  type DerivedTheme,
+  type StyleTarget,
+} from './theme';
+
+/** A component of the produced document. */
+export interface ImportedNode {
+  name: string;
+  id?: string;
+  props: Record<string, any>;
+  children?: ImportedNode[];
+}
+
+/**
+ * Which IR block a produced node came from: the bridge the corrections
+ * workflow walks from an edit in a `.docx` back to a node of the JSON.
+ */
+export interface BlockOrigin {
+  /** JSON pointer of the node in the produced document. */
+  pointer: string;
+  /** The prop (or pointer below the node) that holds the block's text. */
+  textPointer: string;
+  /** Ids of the IR blocks the text was read from, in order. */
+  irIds: string[];
+}
+
+const points = (twips: number): number => Math.round(twips * 5) / 100;
+const pixels = (emu: number): number => Math.round((emu / 9525) * 100) / 100;
+const emuToTwips = (emu: number): number => Math.round(emu / 635);
+const hexProp = (hex: string): string => `#${hex.toUpperCase()}`;
+
+const IMAGE_MEDIA_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/bmp',
+  'image/webp',
+]);
+
+/** Bullets that symbol fonts draw from the private use area. */
+const SYMBOL_BULLETS: Record<string, string> = {
+  '\uF0B7': '•',
+  '\uF0A7': '▪',
+  '\uF0D8': '➢',
+  '\uF0FC': '✓',
+  '\uF0A8': '◆',
+  '\uF076': '❖',
+  '\u00B7': '•',
+  '\u00A7': '▪',
+};
+
+function alignmentProp(
+  alignment: DocxIrParagraphFormatting['alignment']
+): 'left' | 'center' | 'right' | 'justify' {
+  if (alignment === 'center') return 'center';
+  if (alignment === 'right' || alignment === 'end') return 'right';
+  if (alignment === 'justified') return 'justify';
+  return 'left';
+}
+
+interface ParagraphText {
+  text: string;
+  /** `font`, `language` and `noProof`, when the runs agree on them. */
+  props: Record<string, any>;
+  objects: InlineObject[];
+  /** A page or column break before this paragraph's text. */
+  breakBefore?: 'page' | 'column';
+  /** A break after the text: it belongs to whatever comes next. */
+  breakAfter?: 'page' | 'column';
+  bookmarks: string[];
+  commentIds: number[];
+  footnotes: Array<{ id: string; text: string }>;
+  endnotes: Array<{ id: string; text: string }>;
+}
+
+interface TextOptions {
+  where: string;
+  links: boolean;
+  math: boolean;
+  /** Whether the component that will hold the text can declare notes. */
+  notes: boolean;
+  /**
+   * Keys to state on the component whatever the style says, because the
+   * generator fills them in itself where they are missing: a table cell's.
+   */
+  always?: readonly RunKey[];
+}
+
+export class Decompiler {
+  readonly origins: BlockOrigin[] = [];
+  /** Bookmarks an internal link points at: worth keeping as ids. */
+  private readonly linkTargets = new Set<string>();
+  private pendingBreak: 'page' | 'column' | undefined;
+
+  constructor(
+    private readonly ir: DocxIR,
+    private readonly source: StyleResolver,
+    private readonly generated: StyleResolver,
+    private readonly derived: DerivedTheme,
+    private readonly findings: ImportFindings
+  ) {
+    const collect = (nodes: readonly DocxIrInline[]): void => {
+      for (const node of nodes) {
+        if (node.kind === 'hyperlink') {
+          if (node.target.kind === 'bookmark') {
+            this.linkTargets.add(node.target.anchor);
+          }
+          collect(node.children);
+        } else if (node.kind === 'revision') collect(node.children);
+      }
+    };
+    const blocks = (list: readonly DocxIrBlock[]): void => {
+      for (const block of list) {
+        if (block.kind === 'paragraph') collect(block.children);
+        else if (block.kind === 'table') {
+          for (const row of block.rows) {
+            for (const cell of row.cells) blocks(cell.children);
+          }
+        }
+      }
+    };
+    for (const section of ir.sections) blocks(section.children);
+  }
+
+  private lose(
+    construct: ImportConstruct,
+    where: string,
+    detail?: string
+  ): void {
+    this.findings.record(construct, where, detail ? { detail } : {});
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Document and sections
+   * ---------------------------------------------------------------- */
+
+  document(): ImportedNode {
+    const { ir } = this;
+    const metadata: Record<string, string> = {};
+    if (ir.metadata.title) metadata.title = ir.metadata.title;
+    if (ir.metadata.description) metadata.description = ir.metadata.description;
+    if (ir.metadata.author) metadata.author = ir.metadata.author;
+    const themePage = ir.sections[0]?.properties.page;
+    let hadHeader = false;
+    let hadFooter = false;
+
+    const children = ir.sections.map((section, index) => {
+      const pointer = `/children/${index}`;
+      const props: Record<string, any> = {};
+      const page = section.properties.page;
+      if (
+        themePage &&
+        JSON.stringify([pageSize(page), pageMargins(page)]) !==
+          JSON.stringify([pageSize(themePage), pageMargins(themePage)])
+      ) {
+        props.page = { size: pageSize(page), margins: pageMargins(page) };
+      }
+      const chrome = (
+        kind: 'header' | 'footer',
+        set: DocxIrSection['headers'],
+        had: boolean
+      ): boolean => {
+        if (set?.first || set?.even) {
+          this.lose('header-variant', `${pointer}/props/${kind}`);
+        }
+        if (set?.default) {
+          props[kind] = this.blocks(
+            set.default.children,
+            `${pointer}/props/${kind}`,
+            'chrome'
+          );
+          return true;
+        }
+        // No reference of its own: Word carries the previous section's over.
+        if (had && index > 0) props[kind] = 'linkToPrevious';
+        return had;
+      };
+      hadHeader = chrome('header', section.headers, hadHeader);
+      hadFooter = chrome('footer', section.footers, hadFooter);
+      if (index > 0 && section.properties.type === 'continuous') {
+        props.pageBreak = false;
+      }
+      if (section.properties.pageNumbers || section.properties.borders) {
+        this.lose('section-layout', pointer);
+      }
+
+      this.pendingBreak = undefined;
+      let content = this.blocks(
+        section.children,
+        `${pointer}/children`,
+        'flow'
+      );
+      const columns = section.properties.columns;
+      if (columns && columns.count > 1) {
+        // A top-level `columns` is what a section's column layout is authored
+        // as; the nodes inside it keep their pointers one level down.
+        content = [
+          {
+            name: 'columns',
+            props: {
+              columns: columns.count,
+              ...(columns.spaceTwips !== undefined
+                ? { gap: points(columns.spaceTwips) }
+                : {}),
+            },
+            children: content,
+          },
+        ];
+        for (const origin of this.origins) {
+          const prefix = `${pointer}/children/`;
+          if (origin.pointer.startsWith(prefix)) {
+            origin.pointer = `${prefix}0/children/${origin.pointer.slice(prefix.length)}`;
+            origin.textPointer = `${prefix}0/children/${origin.textPointer.slice(prefix.length)}`;
+          }
+        }
+      }
+      return { name: 'section', props, children: content };
+    });
+
+    return {
+      name: 'docx',
+      props: {
+        theme: this.derived.theme.name,
+        ...(ir.settings.language ? { language: ir.settings.language } : {}),
+        ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+      },
+      children,
+    };
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Blocks
+   * ---------------------------------------------------------------- */
+
+  private blocks(
+    blocks: readonly DocxIrBlock[],
+    pointer: string,
+    context: 'flow' | 'chrome' | 'box'
+  ): ImportedNode[] {
+    const out: ImportedNode[] = [];
+    const at = (): string => `${pointer}/${out.length}`;
+    /** Apply a break owed by an earlier paragraph to the node about to go in. */
+    const push = (node: ImportedNode): void => {
+      if (this.pendingBreak && context === 'flow') {
+        const prop = this.pendingBreak === 'page' ? 'pageBreak' : 'columnBreak';
+        if (node.name === 'paragraph' || node.name === 'heading') {
+          node.props[prop] = true;
+        } else {
+          out.push({ name: 'paragraph', props: { text: '', [prop]: true } });
+        }
+        this.pendingBreak = undefined;
+      }
+      out.push(node);
+    };
+
+    for (let index = 0; index < blocks.length; index += 1) {
+      const block = blocks[index];
+      if (block.kind === 'table') {
+        push(this.table(block, at()));
+        continue;
+      }
+      if (block.kind === 'toc') {
+        push(this.toc(block, at()));
+        continue;
+      }
+      const target = this.derived.styleTarget(block.styleId);
+
+      // A run of paragraphs on one numbering definition is one list.
+      if (
+        block.numbering &&
+        !block.numbering.none &&
+        target.kind !== 'heading'
+      ) {
+        const reference = block.numbering.reference;
+        const items: DocxIrParagraph[] = [];
+        while (index < blocks.length) {
+          const next = blocks[index];
+          if (
+            next.kind !== 'paragraph' ||
+            !next.numbering ||
+            next.numbering.none ||
+            next.numbering.reference !== reference ||
+            this.derived.styleTarget(next.styleId).kind === 'heading'
+          ) {
+            break;
+          }
+          items.push(next);
+          index += 1;
+        }
+        index -= 1;
+        for (const node of this.list(items, reference, at())) push(node);
+        continue;
+      }
+
+      for (const node of this.paragraph(block, target, at(), context)) {
+        push(node);
+      }
+    }
+    if (this.pendingBreak && context === 'flow' && out.length > 0) {
+      // A break with nothing after it in this container still ends the page.
+      const prop = this.pendingBreak === 'page' ? 'pageBreak' : 'columnBreak';
+      out.push({ name: 'paragraph', props: { text: '', [prop]: true } });
+      this.pendingBreak = undefined;
+    }
+    return out;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Text
+   * ---------------------------------------------------------------- */
+
+  /** Every text run's effective formatting, links and insertions included. */
+  private runFormattings(
+    paragraphs: readonly DocxIrParagraph[]
+  ): DocxIrRunFormatting[] {
+    const out: DocxIrRunFormatting[] = [];
+    for (const paragraph of paragraphs) {
+      const style = this.source.paragraph(paragraph.styleId).run;
+      const visit = (nodes: readonly DocxIrInline[]): void => {
+        for (const node of nodes) {
+          if (node.kind === 'text' && node.text) {
+            out.push({
+              ...style,
+              ...this.source.character(node.styleId),
+              ...node.formatting,
+            });
+          } else if (node.kind === 'hyperlink') visit(node.children);
+          else if (node.kind === 'revision' && node.type === 'insert') {
+            visit(node.children);
+          }
+        }
+      };
+      visit(paragraph.children);
+    }
+    return out;
+  }
+
+  /**
+   * The `font` an author would put on the component: what all its runs share
+   * and the style does not already give. Returns the props, and the base a
+   * run with no markup will have once those props are applied.
+   */
+  private sharedFont(
+    paragraphs: readonly DocxIrParagraph[],
+    generatedRun: DocxIrRunFormatting,
+    options: TextOptions
+  ): { props: Record<string, any>; base: DocxIrRunFormatting } {
+    const runs = this.runFormattings(paragraphs);
+    const common =
+      runs.length > 0
+        ? commonRunFormatting(runs)
+        : // No text: the paragraph mark still has a size, and it is the
+          // source style's.
+          this.source.paragraph(paragraphs[0]?.styleId).run;
+    // Where the runs disagree on a key the generator would fill in itself,
+    // the first run's value stands for the component and the rest are spans.
+    for (const key of options.always ?? []) {
+      if (!(key in common) && runs.length > 0) {
+        (common as Record<string, unknown>)[key] = runs[0][key];
+      }
+    }
+
+    const font: Record<string, any> = {};
+    const props: Record<string, any> = {};
+    const base: DocxIrRunFormatting = { ...generatedRun };
+    const apply = (key: RunKey): void => {
+      (base as Record<string, unknown>)[key] = common[key];
+    };
+    const stated = (key: RunKey): boolean =>
+      key in common &&
+      (options.always?.includes(key) === true ||
+        !sameRunValue(key, common, generatedRun));
+
+    if (stated('fontFamily') && common.fontFamily) {
+      font.family = common.fontFamily;
+      apply('fontFamily');
+    }
+    if (stated('sizeHalfPoints') && common.sizeHalfPoints) {
+      font.size = common.sizeHalfPoints / 2;
+      apply('sizeHalfPoints');
+    }
+    if (stated('color') && common.color) {
+      font.color = hexProp(common.color.hex);
+      apply('color');
+    }
+    if (stated('bold')) {
+      font.bold = isOn('bold', common);
+      apply('bold');
+    }
+    if (stated('italic')) {
+      font.italic = isOn('italic', common);
+      apply('italic');
+    }
+    if (stated('underline')) {
+      if (!isOn('underline', common)) {
+        if (options.always?.includes('underline')) font.underline = false;
+        else
+          this.lose(
+            'run-formatting',
+            options.where,
+            'text without the underline its style has'
+          );
+      } else if (common.underline?.type === 'single') {
+        font.underline = true;
+        apply('underline');
+      }
+    }
+    if (stated('allCaps') || stated('smallCaps')) {
+      font.case = isOn('allCaps', common)
+        ? 'upper'
+        : isOn('smallCaps', common)
+          ? 'smallCaps'
+          : 'none';
+      apply('allCaps');
+      apply('smallCaps');
+    }
+    if (
+      stated('characterSpacingTwentieths') &&
+      common.characterSpacingTwentieths
+    ) {
+      font.characterSpacing = {
+        type: common.characterSpacingTwentieths < 0 ? 'condensed' : 'expanded',
+        value: Math.abs(common.characterSpacingTwentieths),
+      };
+      apply('characterSpacingTwentieths');
+    }
+    if (stated('scalePercent') && common.scalePercent) {
+      font.scale = common.scalePercent;
+      apply('scalePercent');
+    }
+    if (stated('language') && common.language) {
+      props.language = common.language;
+      apply('language');
+    }
+    if (stated('noProof') && isOn('noProof', common)) {
+      props.noProof = true;
+      apply('noProof');
+    }
+    if (Object.keys(font).length > 0) props.font = font;
+    return { props, base };
+  }
+
+  /** The inline text of one paragraph, against a base already decided. */
+  private inline(
+    paragraph: DocxIrParagraph,
+    base: DocxIrRunFormatting,
+    options: TextOptions
+  ): Omit<ParagraphText, 'props'> {
+    const style = this.source.paragraph(paragraph.styleId).run;
+    const result: Omit<ParagraphText, 'props'> = {
+      text: '',
+      objects: [],
+      bookmarks: [],
+      commentIds: [],
+      footnotes: [],
+      endnotes: [],
+    };
+    const ctx: InlineWriterContext = {
+      base,
+      effective: (formatting, styleId) => ({
+        ...style,
+        ...this.source.character(styleId),
+        ...formatting,
+      }),
+      characterStyle: (styleId) => {
+        const name = this.derived.characterStyleName(styleId);
+        return name
+          ? { name, formatting: this.source.character(styleId) }
+          : undefined;
+      },
+      links: options.links,
+      math: options.math,
+      note: (kind, id) => {
+        if (!options.notes) {
+          this.lose('note-placement', options.where);
+          return undefined;
+        }
+        const note = (
+          kind === 'footnote' ? this.ir.footnotes : this.ir.endnotes
+        ).find((entry) => entry.id === id);
+        if (!note) return undefined;
+        const marker = `${kind === 'footnote' ? 'fn' : 'en'}${id}`;
+        (kind === 'footnote' ? result.footnotes : result.endnotes).push({
+          id: marker,
+          text: this.noteText(note.children),
+        });
+        return marker;
+      },
+      onObject: (object) => result.objects.push(object),
+      onBreak: (kind, atStart) => {
+        if (atStart) result.breakBefore = kind;
+        else result.breakAfter = kind;
+      },
+      onBookmark: (name) => result.bookmarks.push(name),
+      onComment: (id) => {
+        if (!result.commentIds.includes(id)) result.commentIds.push(id);
+      },
+      onLoss: (construct, detail) =>
+        this.lose(construct, options.where, detail),
+    };
+    result.text = writeInline(paragraph.children, ctx);
+    return result;
+  }
+
+  /** A note's body as plain inline text: a note is authored as one string. */
+  private noteText(blocks: readonly DocxIrBlock[]): string {
+    const lines: string[] = [];
+    const visit = (list: readonly DocxIrBlock[]): void => {
+      for (const block of list) {
+        if (block.kind === 'paragraph') {
+          lines.push(escapeInline(plainText(block.children).trim()));
+        } else if (block.kind === 'table') {
+          for (const row of block.rows)
+            for (const cell of row.cells) visit(cell.children);
+        }
+      }
+    };
+    visit(blocks);
+    return lines.filter(Boolean).join('\n');
+  }
+
+  /** The comment a paragraph carries, in the authoring shape. */
+  private comment(
+    ids: number[],
+    where: string
+  ): Record<string, any> | undefined {
+    if (ids.length === 0) return undefined;
+    if (ids.length > 1)
+      this.lose('comment', where, 'only the first of several comments');
+    const text = (blocks: readonly DocxIrBlock[]): string =>
+      blocks
+        .map((block) =>
+          block.kind === 'paragraph' ? plainText(block.children) : ''
+        )
+        .filter(Boolean)
+        .join('\n');
+    const comment = this.ir.comments.find((entry) => entry.id === ids[0]);
+    if (!comment) return undefined;
+    const body = text(comment.children);
+    if (!body) return undefined;
+    const replies = this.ir.comments
+      .filter((entry) => entry.parentId === comment.id)
+      .map((reply) => ({
+        text: text(reply.children) || '-',
+        ...(reply.author ? { author: reply.author } : {}),
+        date: reply.date,
+      }));
+    return {
+      text: body,
+      ...(comment.author ? { author: comment.author } : {}),
+      ...(comment.initials ? { initials: comment.initials } : {}),
+      date: comment.date,
+      ...(replies.length > 0 ? { replies } : {}),
+      ...(comment.resolved ? { resolved: true } : {}),
+    };
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Paragraphs and headings
+   * ---------------------------------------------------------------- */
+
+  /** The paragraph formatting props on which truth and style disagree. */
+  private paragraphProps(
+    truth: DocxIrParagraphFormatting,
+    generated: DocxIrParagraphFormatting,
+    options: { heading: boolean; where: string }
+  ): Record<string, any> {
+    const props: Record<string, any> = {};
+    const alignment = alignmentProp(truth.alignment);
+    // A heading with no stated alignment is generated left-aligned whatever
+    // its style says, so a heading is compared with left.
+    const generatedAlignment = options.heading
+      ? 'left'
+      : alignmentProp(generated.alignment);
+    if (alignment !== generatedAlignment) props.alignment = alignment;
+
+    const before = truth.spacing?.beforeTwips ?? 0;
+    const after = truth.spacing?.afterTwips ?? 0;
+    const spacing: Record<string, number> = {};
+    if (before !== (generated.spacing?.beforeTwips ?? 0)) {
+      spacing.before = points(before);
+    }
+    if (after !== (generated.spacing?.afterTwips ?? 0)) {
+      spacing.after = points(after);
+    }
+    if (Object.keys(spacing).length > 0) props.spacing = spacing;
+
+    const line = lineSpacingProp(truth.spacing);
+    if (
+      JSON.stringify(line) !==
+      JSON.stringify(lineSpacingProp(generated.spacing))
+    ) {
+      // A heading states it at the top level, a paragraph inside `font`.
+      props.lineSpacing = line ?? { type: 'single' };
+    }
+
+    const indentOf = (indent: DocxIrParagraphFormatting['indent']) => ({
+      left: indent?.leftTwips ?? 0,
+      right: indent?.rightTwips ?? 0,
+      firstLine: indent?.firstLineTwips ?? 0,
+      hanging: indent?.hangingTwips ?? 0,
+    });
+    const indent = indentOf(truth.indent);
+    if (JSON.stringify(indent) !== JSON.stringify(indentOf(generated.indent))) {
+      props.indent = {
+        left: indent.left,
+        right: indent.right,
+        ...(indent.hanging
+          ? { hanging: indent.hanging }
+          : { firstLine: indent.firstLine }),
+      };
+    }
+    const tabs = (formatting: DocxIrParagraphFormatting) =>
+      (formatting.tabStops ?? []).filter((stop) => stop.type !== 'clear');
+    if (JSON.stringify(tabs(truth)) !== JSON.stringify(tabs(generated))) {
+      props.tabStops = tabs(truth).map((stop) => ({
+        type: stop.type,
+        position: stop.positionTwips,
+        ...(stop.leader ? { leader: stop.leader } : {}),
+      }));
+    }
+    if ((truth.keepNext ?? false) !== (generated.keepNext ?? false)) {
+      props.keepNext = truth.keepNext ?? false;
+    }
+    if ((truth.keepLines ?? false) !== (generated.keepLines ?? false)) {
+      props.keepLines = truth.keepLines ?? false;
+    }
+    if (truth.pageBreakBefore) props.pageBreak = true;
+
+    if (
+      JSON.stringify(truth.borders ?? {}) !==
+      JSON.stringify(generated.borders ?? {})
+    ) {
+      this.lose('paragraph-border', options.where);
+    }
+    if (truth.shading && !generated.shading) {
+      this.lose('paragraph-shading', options.where);
+    }
+    if (truth.bidirectional) {
+      this.lose(
+        'paragraph-formatting',
+        options.where,
+        'right-to-left paragraph'
+      );
+    }
+    return props;
+  }
+
+  private paragraph(
+    paragraph: DocxIrParagraph,
+    target: StyleTarget,
+    pointer: string,
+    context: 'flow' | 'chrome' | 'box'
+  ): ImportedNode[] {
+    const heading = target.kind === 'heading';
+    const sourceStyle = this.source.paragraph(paragraph.styleId);
+    const generatedStyle = this.generated.paragraph(target.wordId);
+    const truth = mergeParagraphFormatting(
+      sourceStyle.paragraph,
+      paragraph.formatting
+    );
+    const options: TextOptions = {
+      where: pointer,
+      // A heading with no decorator is generated character for character,
+      // but one that carries a link takes the inline path, where links work.
+      links: true,
+      math: !heading,
+      notes: !heading && context !== 'chrome',
+    };
+    const shared = this.sharedFont([paragraph], generatedStyle.run, options);
+    const inline = this.inline(paragraph, shared.base, options);
+    const formatting = this.paragraphProps(truth, generatedStyle.paragraph, {
+      heading,
+      where: pointer,
+    });
+    if (paragraph.frame) this.lose('text-frame', pointer);
+    if (paragraph.numbering && !paragraph.numbering.none && heading) {
+      formatting.numbering = true;
+    }
+
+    const nodes: ImportedNode[] = [];
+    const props: Record<string, any> = {};
+    const hasText = inline.text.length > 0;
+    // A paragraph that only carries a picture or a break is that picture or
+    // that break, not an empty line as well.
+    const onlyObjects = !hasText && inline.objects.length > 0;
+    const onlyBreak =
+      !hasText &&
+      inline.objects.length === 0 &&
+      (inline.breakBefore !== undefined || inline.breakAfter !== undefined);
+
+    if (inline.breakBefore && !onlyBreak) {
+      props[inline.breakBefore === 'page' ? 'pageBreak' : 'columnBreak'] = true;
+    }
+
+    if (!onlyObjects && !onlyBreak) {
+      const comment = this.comment(inline.commentIds, pointer);
+      let text = inline.text;
+      // A paragraph whose every line starts like a markdown item is
+      // generated as a list; a no-break space after the marker keeps it one
+      // paragraph without changing how it reads.
+      if (
+        !heading &&
+        text
+          .split('\n')
+          .every((line) => !line.trim() || /^\s*([-*]|\d+\.) +\S/.test(line)) &&
+        text.trim()
+      ) {
+        text = text.replace(/^(\s*(?:[-*]|\d+\.)) /gm, '$1\u00A0');
+      }
+      props.text = text;
+      if (heading) {
+        props.level = target.level;
+        const { lineSpacing, pageBreak, ...rest } = formatting;
+        Object.assign(props, rest);
+        if (lineSpacing) props.lineSpacing = lineSpacing;
+        if (pageBreak) props.pageBreak = true;
+        delete props.tabStops;
+      } else {
+        const { lineSpacing, ...rest } = formatting;
+        Object.assign(props, rest);
+        if (lineSpacing) {
+          shared.props.font = { ...shared.props.font, lineSpacing };
+        }
+        if (target.kind === 'themeStyle') props.themeStyle = target.key;
+      }
+      Object.assign(props, shared.props);
+      if (comment) props.comment = comment;
+      if (inline.footnotes.length > 0) props.footnotes = inline.footnotes;
+      if (inline.endnotes.length > 0) props.endnotes = inline.endnotes;
+
+      // A bookmark is kept only where something links to it; a heading is a
+      // target under a slug of its text regardless.
+      const linked = inline.bookmarks.find((name) =>
+        this.linkTargets.has(name)
+      );
+      const node: ImportedNode = {
+        name: heading ? 'heading' : 'paragraph',
+        props,
+      };
+      if (linked) {
+        if (heading) node.id = linked;
+        else props.id = linked;
+      }
+      nodes.push(node);
+      this.origins.push({
+        pointer,
+        textPointer: `${pointer}/props/text`,
+        irIds: [paragraph.id],
+      });
+    }
+
+    const alignment = alignmentProp(truth.alignment);
+    const spacing = {
+      before: points(truth.spacing?.beforeTwips ?? 0),
+      after: points(truth.spacing?.afterTwips ?? 0),
+    };
+    inline.objects.forEach((object, index) => {
+      if (!onlyObjects && index === 0) this.lose('inline-object', pointer);
+      const node = this.object(object, pointer, { alignment, spacing });
+      if (!node) return;
+      if (onlyObjects && index === 0 && inline.breakBefore === 'page') {
+        this.pendingBreak ??= 'page';
+      }
+      nodes.push(node);
+    });
+    if (onlyBreak) {
+      this.pendingBreak = inline.breakBefore ?? inline.breakAfter;
+    } else if (inline.breakAfter) {
+      this.pendingBreak = inline.breakAfter;
+    }
+    return nodes;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Pictures and text boxes
+   * ---------------------------------------------------------------- */
+
+  private floating(
+    floating: DocxIrFloating,
+    where: string
+  ): Record<string, any> {
+    const position = (
+      value: DocxIrFloating['horizontal'],
+      relatives: string[],
+      aligns: string[]
+    ): Record<string, any> | undefined => {
+      if (!value) return undefined;
+      const out: Record<string, any> = {};
+      if (value.relativeTo && relatives.includes(value.relativeTo)) {
+        out.relative = value.relativeTo;
+      } else if (value.relativeTo) this.lose('floating-shape', where);
+      if (value.align && aligns.includes(value.align)) out.align = value.align;
+      else if (value.offsetEmu !== undefined)
+        out.offset = emuToTwips(value.offsetEmu);
+      return Object.keys(out).length > 0 ? out : undefined;
+    };
+    const horizontal = position(
+      floating.horizontal,
+      ['character', 'column', 'margin', 'page', 'text'],
+      ['left', 'center', 'right', 'inside', 'outside']
+    );
+    const vertical = position(
+      floating.vertical,
+      ['margin', 'page', 'paragraph', 'line', 'text'],
+      ['top', 'center', 'bottom', 'inside', 'outside']
+    );
+    const margins = floating.margins
+      ? {
+          top: emuToTwips(floating.margins.topEmu ?? 0),
+          bottom: emuToTwips(floating.margins.bottomEmu ?? 0),
+          left: emuToTwips(floating.margins.leftEmu ?? 0),
+          right: emuToTwips(floating.margins.rightEmu ?? 0),
+        }
+      : undefined;
+    return {
+      ...(horizontal ? { horizontalPosition: horizontal } : {}),
+      ...(vertical ? { verticalPosition: vertical } : {}),
+      ...(floating.wrap
+        ? {
+            wrap: {
+              // `tight` needs a wrap polygon the authoring side reaches as
+              // `around`.
+              type:
+                floating.wrap.type === 'tight' ? 'around' : floating.wrap.type,
+              ...(floating.wrap.side ? { side: floating.wrap.side } : {}),
+              ...(margins ? { margins } : {}),
+            },
+          }
+        : {}),
+      ...(floating.behindDocument ? { behindDocument: true } : {}),
+      ...(floating.allowOverlap !== undefined
+        ? { allowOverlap: floating.allowOverlap }
+        : {}),
+      ...(floating.lockAnchor ? { lockAnchor: true } : {}),
+      ...(floating.layoutInCell !== undefined
+        ? { layoutInCell: floating.layoutInCell }
+        : {}),
+      zIndex: floating.zIndex,
+    };
+  }
+
+  private imageSource(
+    run: DocxIrImageRun,
+    where: string
+  ): Record<string, any> | undefined {
+    let resource = this.ir.resources.find(
+      (entry) => entry.id === run.resourceId
+    );
+    if (!resource) return undefined;
+    if (resource.mediaType === 'image/svg+xml') {
+      return { svg: Buffer.from(resource.bytes).toString('utf8') };
+    }
+    if (!IMAGE_MEDIA_TYPES.has(resource.mediaType)) {
+      const fallback = this.ir.resources.find(
+        (entry) => entry.id === resource!.fallbackResourceId
+      );
+      if (!fallback || !IMAGE_MEDIA_TYPES.has(fallback.mediaType)) {
+        this.lose('unsupported-image', where, resource.mediaType);
+        return undefined;
+      }
+      resource = fallback;
+    }
+    return {
+      base64: `data:${resource.mediaType};base64,${Buffer.from(resource.bytes).toString('base64')}`,
+    };
+  }
+
+  private object(
+    object: InlineObject,
+    where: string,
+    placement: { alignment: string; spacing: { before: number; after: number } }
+  ): ImportedNode | undefined {
+    if (object.kind === 'image') {
+      const source = this.imageSource(object, where);
+      if (!source) return undefined;
+      return {
+        name: 'image',
+        props: {
+          ...source,
+          width: pixels(object.widthEmu),
+          height: pixels(object.heightEmu),
+          ...(object.altText ? { alt: object.altText } : {}),
+          ...(object.floating
+            ? { floating: this.floating(object.floating, where) }
+            : { alignment: placement.alignment, spacing: placement.spacing }),
+        },
+      };
+    }
+    if (object.kind === 'shape') return this.textBox(object, where);
+    return undefined;
+  }
+
+  private textBox(shape: DocxIrShapeRun, where: string): ImportedNode {
+    const children = this.blocks(shape.children, `${where}/children`, 'box');
+    const border = shape.outline
+      ? {
+          style: 'solid',
+          color: hexProp(shape.outline.color.hex),
+          ...(shape.outline.widthEmu !== undefined
+            ? {
+                width: Math.round((shape.outline.widthEmu / 12700) * 100) / 100,
+              }
+            : {}),
+        }
+      : { style: 'none' };
+    return {
+      name: 'text-box',
+      props: {
+        renderAs: 'shape',
+        width: Math.max(1, shape.widthPx),
+        height: Math.max(1, shape.heightPx),
+        style: {
+          border: { top: border, bottom: border, left: border, right: border },
+          ...(shape.fill ? { shading: { fill: hexProp(shape.fill.hex) } } : {}),
+        },
+        ...(shape.floating
+          ? { floating: this.floating(shape.floating, where) }
+          : {}),
+      },
+      children,
+    };
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Lists
+   * ---------------------------------------------------------------- */
+
+  private listLevel(
+    level: DocxIrNumberingLevel,
+    where: string
+  ): Record<string, any> {
+    const symbolFont = /symbol|wingdings|webdings/i.test(
+      level.run?.fontFamily ?? ''
+    );
+    let text = level.text;
+    if (level.format === 'bullet') {
+      text = SYMBOL_BULLETS[text] ?? (symbolFont ? '•' : text) ?? '•';
+      if (!text.trim()) text = '•';
+    }
+    const font: Record<string, any> = {};
+    if (level.run?.fontFamily && !symbolFont)
+      font.family = level.run.fontFamily;
+    if (level.run?.sizeHalfPoints) font.size = level.run.sizeHalfPoints / 2;
+    if (level.run?.color) font.color = hexProp(level.run.color.hex);
+    if (level.run?.bold !== undefined) font.bold = level.run.bold;
+    if (level.run?.italic !== undefined) font.italic = level.run.italic;
+    if (level.suffix && level.suffix !== 'tab') {
+      this.lose('list-numbering', where, `a ${level.suffix} after the marker`);
+    }
+    const alignment =
+      level.alignment === 'justified' ? undefined : level.alignment;
+    return {
+      level: level.level,
+      format: level.format,
+      text,
+      ...(alignment ? { alignment } : {}),
+      indent: {
+        left: points(level.indent?.leftTwips ?? 0),
+        hanging: points(level.indent?.hangingTwips ?? 0),
+      },
+      ...(level.start !== undefined && level.start !== 1
+        ? { start: level.start }
+        : {}),
+      ...(Object.keys(font).length > 0 ? { font } : {}),
+    };
+  }
+
+  private list(
+    items: DocxIrParagraph[],
+    reference: string,
+    pointer: string
+  ): ImportedNode[] {
+    const definition = this.ir.numbering.find(
+      (entry) => entry.reference === reference
+    );
+    const generatedStyle = this.generated.paragraph('Normal');
+    const options: TextOptions = {
+      where: pointer,
+      links: true,
+      math: true,
+      notes: true,
+    };
+    const shared = this.sharedFont(items, generatedStyle.run, options);
+    const truths = items.map((item) =>
+      mergeParagraphFormatting(
+        this.source.paragraph(item.styleId).paragraph,
+        item.formatting
+      )
+    );
+
+    const footnotes: Array<{ id: string; text: string }> = [];
+    const endnotes: Array<{ id: string; text: string }> = [];
+    const commentIds: number[] = [];
+    const after: ImportedNode[] = [];
+    const listItems: Array<string | { text: string; level: number }> = [];
+    items.forEach((item, index) => {
+      const itemPointer = `${pointer}/props/items/${listItems.length}`;
+      const inline = this.inline(item, shared.base, {
+        ...options,
+        where: itemPointer,
+      });
+      footnotes.push(...inline.footnotes);
+      endnotes.push(...inline.endnotes);
+      commentIds.push(...inline.commentIds);
+      for (const object of inline.objects) {
+        this.lose('inline-object', itemPointer);
+        const node = this.object(object, itemPointer, {
+          alignment: 'left',
+          spacing: { before: 0, after: 0 },
+        });
+        if (node) after.push(node);
+      }
+      if (inline.breakAfter || inline.breakBefore) {
+        this.pendingBreak = inline.breakAfter ?? inline.breakBefore;
+      }
+      // An item with no text is not generated at all.
+      if (!inline.text.trim()) return;
+      const level =
+        item.numbering && !item.numbering.none ? item.numbering.level : 0;
+      this.origins.push({
+        pointer,
+        textPointer: level === 0 ? itemPointer : `${itemPointer}/text`,
+        irIds: [item.id],
+      });
+      listItems.push(level === 0 ? inline.text : { text: inline.text, level });
+      void index;
+    });
+    if (listItems.length === 0) return after;
+
+    const usedLevels = new Set(
+      listItems.map((item) => (typeof item === 'string' ? 0 : item.level))
+    );
+    const levels = (definition?.levels ?? [])
+      .filter((level) => usedLevels.has(level.level))
+      .map((level) => this.listLevel(level, pointer));
+
+    const first = truths[0];
+    const last = truths[truths.length - 1];
+    const props: Record<string, any> = {
+      items: listItems,
+      // Lists on one definition continue one numbering sequence.
+      reference,
+      ...(levels.length > 0 ? { levels } : {}),
+      spacing: {
+        before: points(first.spacing?.beforeTwips ?? 0),
+        after: points(last.spacing?.afterTwips ?? 0),
+        item: points(first.spacing?.afterTwips ?? 0),
+      },
+      alignment: alignmentProp(first.alignment),
+      ...shared.props,
+    };
+    const line = lineSpacingProp(first.spacing);
+    if (
+      JSON.stringify(line) !==
+      JSON.stringify(lineSpacingProp(generatedStyle.paragraph.spacing))
+    ) {
+      props.font = { ...props.font, lineSpacing: line ?? { type: 'single' } };
+    }
+    if (first.keepNext) props.keepNext = true;
+    const comment = this.comment(commentIds, pointer);
+    if (comment) props.comment = comment;
+    if (footnotes.length > 0) props.footnotes = footnotes;
+    if (endnotes.length > 0) props.endnotes = endnotes;
+    return [{ name: 'list', props }, ...after];
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Table of contents
+   * ---------------------------------------------------------------- */
+
+  private toc(toc: DocxIrTableOfContents, pointer: string): ImportedNode {
+    const props: Record<string, any> = {};
+    if (toc.headingRange) {
+      props.depth = {
+        from: Math.min(6, toc.headingRange.from),
+        to: Math.min(6, toc.headingRange.to),
+      };
+    }
+    const omitted = toc.omitPageNumbersForLevels?.[0];
+    if (
+      omitted &&
+      omitted.from <= 1 &&
+      omitted.to >= (toc.headingRange?.to ?? 9)
+    ) {
+      props.includePageNumbers = false;
+    } else if (omitted) {
+      this.lose('toc-options', pointer, 'page numbers omitted for some levels');
+    }
+    if (toc.styleLevels?.length) {
+      props.styles = toc.styleLevels
+        .filter((entry) => entry.level >= 1 && entry.level <= 6)
+        .map((entry) => ({ styleId: entry.styleName, level: entry.level }));
+    }
+    // A scope the generator did not write itself is a bookmark it cannot
+    // reproduce; the whole document is the nearest thing.
+    if (toc.bookmarkScope && !/^_Section_/.test(toc.bookmarkScope)) {
+      props.scope = 'document';
+      this.lose(
+        'toc-options',
+        pointer,
+        `scoped to bookmark ${toc.bookmarkScope}`
+      );
+    }
+    return { name: 'toc', props };
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Tables
+   * ---------------------------------------------------------------- */
+
+  /** A border as `[size in points, colour]`, with "no border" as size 0. */
+  private borderOf(border: DocxIrBorder | undefined): [number, string] {
+    if (!border || border.style === 'none' || border.style === 'nil') {
+      return [0, '000000'];
+    }
+    return [
+      Math.round(((border.sizeEighthPoints ?? 4) / 8) * 100) / 100,
+      (border.color?.hex ?? '000000').toUpperCase(),
+    ];
+  }
+
+  private cell(
+    table: DocxIrTable,
+    cell: DocxIrTableCell | undefined,
+    position: { row: number; column: number; rows: number; columns: number },
+    header: boolean,
+    pointer: string
+  ): Record<string, any> {
+    const paragraphs: DocxIrParagraph[] = [];
+    let nested = false;
+    const collect = (blocks: readonly DocxIrBlock[]): void => {
+      for (const block of blocks) {
+        if (block.kind === 'paragraph') paragraphs.push(block);
+        else if (block.kind === 'table') {
+          nested = true;
+          for (const row of block.rows)
+            for (const inner of row.cells) collect(inner.children);
+        }
+      }
+    };
+    collect(cell?.children ?? []);
+    if (nested) this.lose('nested-table', pointer);
+
+    const options: TextOptions = {
+      where: pointer,
+      links: true,
+      math: true,
+      notes: false,
+      // The generator gives a cell a full font of its own, so every one of
+      // these is stated rather than left to a style.
+      always: [
+        'fontFamily',
+        'sizeHalfPoints',
+        'color',
+        'bold',
+        'italic',
+        'underline',
+      ],
+    };
+    const shared = this.sharedFont(paragraphs, {}, options);
+    const texts: string[] = [];
+    const irIds: string[] = [];
+    let image: ImportedNode | undefined;
+    for (const paragraph of paragraphs) {
+      const inline = this.inline(paragraph, shared.base, options);
+      for (const object of inline.objects) {
+        if (object.kind !== 'image' || image) {
+          this.lose('inline-object', pointer);
+          continue;
+        }
+        const source = this.imageSource(object, pointer);
+        if (source) {
+          image = {
+            name: 'image',
+            props: {
+              ...source,
+              width: pixels(object.widthEmu),
+              height: pixels(object.heightEmu),
+              ...(object.altText ? { alt: object.altText } : {}),
+            },
+          };
+        }
+      }
+      texts.push(inline.text);
+      irIds.push(paragraph.id);
+    }
+    // Trailing empty paragraphs are how Word ends a cell, not content.
+    while (texts.length > 1 && !texts[texts.length - 1]) texts.pop();
+    if (texts.filter(Boolean).length > 1)
+      this.lose('table-cell-blocks', pointer);
+    const text = texts.join('\n');
+
+    const first = paragraphs[0];
+    const truth = first
+      ? mergeParagraphFormatting(
+          this.source.paragraph(first.styleId).paragraph,
+          first.formatting
+        )
+      : {};
+
+    const side = (
+      name: 'top' | 'bottom' | 'left' | 'right'
+    ): [number, string] => {
+      const own = cell?.borders?.[name];
+      if (own) return this.borderOf(own);
+      const edge =
+        (name === 'top' && position.row === 0) ||
+        (name === 'bottom' && position.row === position.rows - 1) ||
+        (name === 'left' && position.column === 0) ||
+        (name === 'right' && position.column === position.columns - 1);
+      const fromTable = edge
+        ? table.borders?.[name]
+        : name === 'top' || name === 'bottom'
+          ? table.borders?.insideHorizontal
+          : table.borders?.insideVertical;
+      return this.borderOf(fromTable);
+    };
+    const borders = {
+      top: side('top'),
+      bottom: side('bottom'),
+      left: side('left'),
+      right: side('right'),
+    };
+    const margins = cell?.margins ?? table.cellMargins;
+    const font: Record<string, any> = { ...shared.props.font };
+    delete font.color;
+    const line = lineSpacingProp(truth.spacing);
+    if (line) font.lineSpacing = line;
+
+    if (text && image) this.lose('inline-object', pointer);
+    if (text || !image) {
+      this.origins.push({
+        pointer,
+        textPointer: `${pointer}/content`,
+        irIds,
+      });
+    }
+    void header;
+    return {
+      content: text || !image ? text : image,
+      color: shared.props.font?.color ?? '#000000',
+      backgroundColor: cell?.shading
+        ? hexProp(cell.shading.fill.hex)
+        : 'transparent',
+      horizontalAlignment: alignmentProp(truth.alignment),
+      verticalAlignment:
+        cell?.verticalAlign === 'center'
+          ? 'middle'
+          : cell?.verticalAlign === 'bottom'
+            ? 'bottom'
+            : 'top',
+      font,
+      borderColor: {
+        top: borders.top[1],
+        bottom: borders.bottom[1],
+        left: borders.left[1],
+        right: borders.right[1],
+      },
+      borderSize: {
+        top: borders.top[0],
+        bottom: borders.bottom[0],
+        left: borders.left[0],
+        right: borders.right[0],
+      },
+      padding: {
+        top: points(margins?.topTwips ?? 0),
+        bottom: points(margins?.bottomTwips ?? 0),
+        left: points(margins?.leftTwips ?? 108),
+        right: points(margins?.rightTwips ?? 108),
+      },
+    };
+  }
+
+  private table(table: DocxIrTable, pointer: string): ImportedNode {
+    // Place every cell on the grid: a merged cell takes the columns it spans.
+    const columnCount = Math.max(
+      table.columnGrid.values.length,
+      ...table.rows.map((row) =>
+        row.cells.reduce((sum, cell) => sum + (cell.columnSpan ?? 1), 0)
+      ),
+      1
+    );
+    let merged = false;
+    const grid: Array<Array<DocxIrTableCell | undefined>> = table.rows.map(
+      (row) => {
+        const cells: Array<DocxIrTableCell | undefined> = [];
+        for (const cell of row.cells) {
+          const span = cell.columnSpan ?? 1;
+          if (span > 1 || cell.rowSpan) merged = true;
+          cells.push(
+            cell.rowSpan === 'continue' ? { ...cell, children: [] } : cell
+          );
+          for (let extra = 1; extra < span; extra += 1) cells.push(undefined);
+        }
+        while (cells.length < columnCount) cells.push(undefined);
+        return cells;
+      }
+    );
+    if (merged) this.lose('table-cell-merge', pointer);
+    if (table.floating) this.lose('table-layout', pointer, 'floating table');
+
+    const hasHeader = table.rows[0]?.isHeader === true && table.rows.length > 1;
+    const bodyStart = hasHeader ? 1 : 0;
+    const rows = table.rows.length;
+
+    const columns: Array<Record<string, any>> = [];
+    for (let column = 0; column < columnCount; column += 1) {
+      const entry: Record<string, any> = {};
+      const width = table.columnGrid.values[column];
+      if (width) entry.width = points(width);
+      if (hasHeader) {
+        entry.header = this.cell(
+          table,
+          grid[0][column],
+          { row: 0, column, rows, columns: columnCount },
+          true,
+          `${pointer}/props/columns/${column}/header`
+        );
+      }
+      entry.cells = [];
+      for (let row = bodyStart; row < rows; row += 1) {
+        entry.cells.push(
+          this.cell(
+            table,
+            grid[row][column],
+            { row, column, rows, columns: columnCount },
+            false,
+            `${pointer}/props/columns/${column}/cells/${row - bodyStart}`
+          )
+        );
+      }
+      columns.push(entry);
+    }
+
+    // What every cell says is said once, on the table.
+    const hoist = (cells: Array<Record<string, any>>): Record<string, any> => {
+      const defaults: Record<string, any> = {};
+      if (cells.length === 0) return defaults;
+      for (const key of Object.keys(cells[0])) {
+        if (key === 'content') continue;
+        const value = JSON.stringify(cells[0][key]);
+        if (cells.every((cell) => JSON.stringify(cell[key]) === value)) {
+          defaults[key] = cells[0][key];
+          for (const cell of cells) delete cell[key];
+        }
+      }
+      return defaults;
+    };
+    const cellDefaults = hoist(columns.flatMap((column) => column.cells));
+    const headerCellDefaults = hasHeader
+      ? hoist(columns.map((column) => column.header))
+      : {};
+
+    const rowProps = table.rows.slice(bodyStart).map((row) => ({
+      ...(row.cantSplit ? { cantSplit: true } : {}),
+      ...(row.isHeader ? { tableHeader: true } : {}),
+    }));
+    if (table.rows.some((row) => row.heightTwips)) {
+      table.rows.slice(bodyStart).forEach((row, index) => {
+        const cell = columns[0].cells[index];
+        if (row.heightTwips && cell) cell.height = points(row.heightTwips);
+      });
+      if (hasHeader && table.rows[0].heightTwips) {
+        columns[0].header.height = points(table.rows[0].heightTwips);
+      }
+    }
+
+    return {
+      name: 'table',
+      props: {
+        columns,
+        ...(rowProps.some((row) => Object.keys(row).length > 0)
+          ? { rows: rowProps }
+          : {}),
+        ...(Object.keys(cellDefaults).length > 0 ? { cellDefaults } : {}),
+        ...(Object.keys(headerCellDefaults).length > 0
+          ? { headerCellDefaults }
+          : {}),
+        ...(table.width.kind === 'percent'
+          ? { width: Math.min(100, Math.max(1, Math.round(table.width.value))) }
+          : {}),
+        ...(hasHeader && !table.rows[0].isHeader
+          ? { repeatHeaderOnPageBreak: false }
+          : {}),
+      },
+    };
+  }
+}
