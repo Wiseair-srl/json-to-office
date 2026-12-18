@@ -221,12 +221,25 @@ const CellDefaultsSchema = Type.Object(
  * content union — a pure component union is what `jto_describe_component`
  * collapses to a list of names, where a string branch beside the components
  * would have it inline every branch instead.
+ *
+ * `textOnly` is the table an endnote holds (`note.ts`): its cells are text
+ * and carry no comment or revision, and neither do its rows. A component in
+ * such a cell could declare notes of its own, and a note cannot hold a note.
  */
-export function createTablePropsSchema(componentRef: TSchema): TSchema {
-  const cellContent = Type.Union([Type.String(), componentRef], {
-    description:
-      'Plain text (with inline formatting), or one component: a paragraph, an image, a visual or a highcharts chart. A cell renders one paragraph, so a statistic, heading, list or table cannot sit in one; for a row of statistics use a columns component with one statistic per column.',
-  });
+export function createTablePropsSchema(
+  componentRef: TSchema,
+  options: { textOnly?: boolean } = {}
+): TSchema {
+  const textOnly = options.textOnly === true;
+  const cellContent = textOnly
+    ? Type.String({
+        description:
+          'Plain text (with inline formatting). A cell of a table in a note holds text only.',
+      })
+    : Type.Union([Type.String(), componentRef], {
+        description:
+          'Plain text (with inline formatting), or one component: a paragraph, an image, a visual or a highcharts chart. A cell renders one paragraph, so a statistic, heading, list or table cannot sit in one; for a row of statistics use a columns component with one statistic per column.',
+      });
 
   const cellFields = {
     color: Type.Optional(HexColorSchema),
@@ -240,8 +253,12 @@ export function createTablePropsSchema(componentRef: TSchema): TSchema {
     height: Type.Optional(
       Type.Number({ minimum: 0, description: 'Cell height in points' })
     ),
-    comment: Type.Optional(CommentSchema),
-    revision: Type.Optional(RevisionSchema),
+    ...(textOnly
+      ? {}
+      : {
+          comment: Type.Optional(CommentSchema),
+          revision: Type.Optional(RevisionSchema),
+        }),
   };
 
   const headerSchema = Type.Object(
@@ -305,7 +322,9 @@ export function createTablePropsSchema(componentRef: TSchema): TSchema {
         Type.Array(
           Type.Object(
             {
-              revision: Type.Optional(RevisionMarkSchema),
+              ...(textOnly
+                ? {}
+                : { revision: Type.Optional(RevisionMarkSchema) }),
               cantSplit: Type.Optional(
                 Type.Boolean({
                   description: 'Keep this row on one page',
@@ -346,7 +365,9 @@ export function createTablePropsSchema(componentRef: TSchema): TSchema {
       ),
     },
     {
-      description: 'Table component props with column-based structure',
+      description: textOnly
+        ? "A table under the endnote's text, for the figures behind a claim: the props of the `table` component, with cells of text only. It is as wide as the text the note belongs to, and takes the theme's table defaults."
+        : 'Table component props with column-based structure',
       additionalProperties: false,
     }
   );
@@ -354,5 +375,13 @@ export function createTablePropsSchema(componentRef: TSchema): TSchema {
 
 // Static version for validators, type inference, and theme defaults.
 export const TablePropsSchema = createTablePropsSchema(CellContentSchema);
+
+/**
+ * The table an endnote holds under its text: the `table` component's props,
+ * with cells of text only.
+ */
+export const NoteTablePropsSchema = createTablePropsSchema(CellContentSchema, {
+  textOnly: true,
+});
 
 export type TableProps = Static<typeof TablePropsSchema>;

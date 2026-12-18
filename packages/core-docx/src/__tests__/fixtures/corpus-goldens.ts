@@ -502,6 +502,8 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '128daa680d42d91fbd32fe9273f6508ba9eb945bedec6c7ffa7da68da9db1abe',
   'annotations/endnote-single':
     '9890f37da513d49520243dbfd0293e32222bfccb42c3376acd5754b912a68738',
+  'annotations/endnote-table':
+    '896dd3adad7b4deecc3f581941052b4ff5b51ee2012c188ccba1d234fe03ab8f',
   'annotations/endnote-with-footnote':
     '8f0a1311a59dc146f0bb36fdcbbedd7ea2452b7488856b010196a84d6b8a7033',
   'annotations/notes-in-nested-components':

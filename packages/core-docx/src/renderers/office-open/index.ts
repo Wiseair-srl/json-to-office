@@ -320,7 +320,11 @@ function noteBodies(
 ): FootnoteOptions[] {
   return notes.map((note) => ({
     id: note.id,
-    children: note.children.map((child) => paragraphOf(child, ctx)),
+    // A note's table goes in as the section child it is; its paragraphs as
+    // paragraph options, which is where the backend puts the note's number.
+    children: note.children.map((child) =>
+      child.kind === 'table' ? block(child, ctx) : paragraphOf(child, ctx)
+    ),
   }));
 }
 

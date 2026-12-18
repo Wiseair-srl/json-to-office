@@ -504,6 +504,36 @@ export const CASES: CorpusCase[] = [
     ]),
   },
   {
+    // An endnote holds a table under its text: the note's number starts the
+    // paragraph, and the table follows it in `word/endnotes.xml`, with the
+    // theme's table defaults and the widths a body table would get.
+    name: 'annotations/endnote-table',
+    document: doc([
+      p({
+        text: 'The method is unchanged[^m], and so is the sample[^s].',
+        endnotes: [
+          {
+            id: 'm',
+            text: 'Survey waves:',
+            table: {
+              columns: [
+                {
+                  header: { content: 'Wave' },
+                  cells: [{ content: 'First' }, { content: 'Second' }],
+                },
+                {
+                  header: { content: 'Answers' },
+                  cells: [{ content: '1,204' }, { content: '**1,377**' }],
+                },
+              ],
+            },
+          },
+          { id: 's', text: 'Every site, as in the first wave.' },
+        ],
+      }),
+    ]),
+  },
+  {
     // Footnotes and endnotes are separate parts with separate id spaces, so
     // both start at 1 in the same paragraph. An id declared as both resolves
     // to the footnote, with the endnote body dropped.
