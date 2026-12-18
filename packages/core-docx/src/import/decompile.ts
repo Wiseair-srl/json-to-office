@@ -201,6 +201,51 @@ function dividerOf(
   return { name: 'divider', props };
 }
 
+/** The ids of the section bookmarks that start (or end) among some blocks. */
+function sectionBookmarkIds(
+  blocks: readonly DocxIrBlock[],
+  kind: 'bookmarkStart' | 'bookmarkEnd',
+  among?: ReadonlySet<number>
+): Set<number> {
+  const ids = new Set<number>();
+  for (const block of blocks) {
+    if (block.kind !== 'paragraph') continue;
+    for (const node of block.children) {
+      if (node.kind !== kind) continue;
+      if (node.kind === 'bookmarkStart' && SECTION_BOOKMARK.test(node.name)) {
+        ids.add(node.id);
+      } else if (node.kind === 'bookmarkEnd' && among?.has(node.id)) {
+        ids.add(node.id);
+      }
+    }
+  }
+  return ids;
+}
+
+/** A section's column layout as the props of a `columns` component. */
+function columnsProps(
+  columns: NonNullable<DocxIrSection['properties']['columns']>
+): Record<string, any> {
+  const widths = columns.widths ?? [];
+  const even =
+    widths.length === 0 ||
+    widths.every((entry) => entry.widthTwips === widths[0].widthTwips);
+  if (!even) {
+    return {
+      columns: widths.map((entry) => ({
+        width: points(entry.widthTwips),
+        ...(entry.spaceTwips ? { gap: points(entry.spaceTwips) } : {}),
+      })),
+    };
+  }
+  // The gap between columns of equal width is written on each column.
+  const gap = widths[0]?.spaceTwips ?? columns.spaceTwips;
+  return {
+    columns: columns.count,
+    ...(gap !== undefined ? { gap: points(gap) } : {}),
+  };
+}
+
 interface ParagraphText {
   text: string;
   /** `font`, `language` and `noProof`, when the runs agree on them. */
@@ -294,7 +339,24 @@ export class Decompiler {
     let hadFooter = false;
 
     const children: ImportedNode[] = [];
+    // Where the authored section that opens in each layout section closes.
+    const groupEnd = ir.sections.map((section, index) => {
+      const opened = sectionBookmarkIds(section.children, 'bookmarkStart');
+      if (opened.size === 0) return index;
+      for (let at = index; at < ir.sections.length; at += 1) {
+        const closed = sectionBookmarkIds(
+          ir.sections[at].children,
+          'bookmarkEnd',
+          opened
+        );
+        if (closed.size > 0) return at;
+      }
+      return index;
+    });
+    let skipUntil = -1;
+
     ir.sections.forEach((section, index) => {
+      if (index <= skipUntil) return;
       const pointer = `/children/${children.length}`;
       const props: Record<string, any> = {};
       const page = section.properties.page;
@@ -353,6 +415,7 @@ export class Decompiler {
         !authoredAsSection &&
         Object.keys(props).length === 0 &&
         (index === 0 || continuous) &&
+        groupEnd[index] === index &&
         section.children.length === 1 &&
         !(columns && columns.count > 1)
       ) {
@@ -379,34 +442,42 @@ export class Decompiler {
         this.pendingBreak = undefined;
       }
       if (continuous) props.pageBreak = false;
-      let content = this.blocks(
-        section.children,
-        `${pointer}/children`,
-        'flow'
-      );
-      if (columns && columns.count > 1) {
-        // A top-level `columns` is what a section's column layout is authored
-        // as; the nodes inside it keep their pointers one level down.
-        content = [
-          {
+      // One authored section is generated as several layout sections when
+      // its column layout changes part-way: every layout section up to the
+      // one that closes the section's bookmark is the same authored section.
+      const content: ImportedNode[] = [];
+      for (let part = index; part <= groupEnd[index]; part += 1) {
+        const layout = ir.sections[part];
+        const layoutColumns = layout.properties.columns;
+        // A layout section that starts a page inside an authored section is
+        // a page break someone asked for on the component that starts it.
+        if (part > index && layout.properties.type !== 'continuous') {
+          this.pendingBreak = 'page';
+        }
+        if (layoutColumns && layoutColumns.count > 1) {
+          // A top-level `columns` is what a column layout is authored as.
+          const slot = content.length;
+          content.push({
             name: 'columns',
-            props: {
-              columns: columns.count,
-              ...(columns.spaceTwips !== undefined
-                ? { gap: points(columns.spaceTwips) }
-                : {}),
-            },
-            children: content,
-          },
-        ];
-        for (const origin of this.origins) {
-          const prefix = `${pointer}/children/`;
-          if (origin.pointer.startsWith(prefix)) {
-            origin.pointer = `${prefix}0/children/${origin.pointer.slice(prefix.length)}`;
-            origin.textPointer = `${prefix}0/children/${origin.textPointer.slice(prefix.length)}`;
-          }
+            props: columnsProps(layoutColumns),
+            children: this.blocks(
+              layout.children,
+              `${pointer}/children/${slot}/children`,
+              'flow'
+            ),
+          });
+        } else {
+          content.push(
+            ...this.blocks(
+              layout.children,
+              `${pointer}/children`,
+              'flow',
+              content.length
+            )
+          );
         }
       }
+      skipUntil = groupEnd[index];
       children.push({ name: 'section', props, children: content });
     });
 
@@ -428,10 +499,12 @@ export class Decompiler {
   private blocks(
     blocks: readonly DocxIrBlock[],
     pointer: string,
-    context: 'flow' | 'chrome' | 'box'
+    context: 'flow' | 'chrome' | 'box',
+    /** Index the first node will have in the container it is going into. */
+    start = 0
   ): ImportedNode[] {
     const out: ImportedNode[] = [];
-    const at = (): string => `${pointer}/${out.length}`;
+    const at = (): string => `${pointer}/${start + out.length}`;
     /** Apply a break owed by an earlier paragraph to the node about to go in. */
     const push = (node: ImportedNode): void => {
       if (this.pendingBreak && context === 'flow') {
@@ -1141,6 +1214,40 @@ export class Decompiler {
       };
     }
     if (object.kind === 'shape') return this.textBox(object, where);
+    if (object.kind === 'chart') {
+      return {
+        name: 'chart',
+        props: {
+          type: object.chartType,
+          data: object.series.map((series) => ({
+            ...(series.name ? { name: series.name } : {}),
+            labels: series.labels,
+            values: series.values,
+          })),
+          ...(object.title ? { title: object.title } : {}),
+          showTitle: object.showTitle ?? false,
+          showLegend: object.showLegend ?? false,
+          ...(object.legendPosition
+            ? { legendPos: object.legendPosition }
+            : {}),
+          ...(object.colors.length > 0
+            ? { chartColors: object.colors.map((color) => hexProp(color)) }
+            : {}),
+          ...(object.categoryAxisTitle
+            ? { catAxisTitle: object.categoryAxisTitle }
+            : {}),
+          ...(object.valueAxisTitle
+            ? { valAxisTitle: object.valueAxisTitle }
+            : {}),
+          width: Math.round((object.widthEmu / 914400) * 1000) / 1000,
+          height: Math.round((object.heightEmu / 914400) * 1000) / 1000,
+          ...(object.altText ? { alt: object.altText } : {}),
+          ...(object.floating
+            ? { floating: this.floating(object.floating, where) }
+            : { alignment: placement.alignment, spacing: placement.spacing }),
+        },
+      };
+    }
     return undefined;
   }
 
