@@ -201,6 +201,23 @@ const PaddingSchema = Type.Union([
   ),
 ]);
 
+// Space before and after a cell's paragraph
+const CellSpacingSchema = Type.Object(
+  {
+    before: Type.Optional(
+      Type.Number({ minimum: 0, description: 'Space before, in points' })
+    ),
+    after: Type.Optional(
+      Type.Number({ minimum: 0, description: 'Space after, in points' })
+    ),
+  },
+  {
+    additionalProperties: false,
+    description:
+      "Space before and after the cell's paragraph, in points. Overrides the theme's tableCell style",
+  }
+);
+
 // Cell defaults configuration
 const CellDefaultsSchema = Type.Object(
   {
@@ -212,6 +229,7 @@ const CellDefaultsSchema = Type.Object(
     borderColor: Type.Optional(BorderColorSchema),
     borderSize: Type.Optional(BorderSizeSchema),
     padding: Type.Optional(PaddingSchema),
+    spacing: Type.Optional(CellSpacingSchema),
     height: Type.Optional(
       Type.Number({ minimum: 0, description: 'Cell height in points' })
     ),
@@ -258,6 +276,7 @@ export function createTablePropsSchema(
     borderColor: Type.Optional(BorderColorSchema),
     borderSize: Type.Optional(BorderSizeSchema),
     padding: Type.Optional(PaddingSchema),
+    spacing: Type.Optional(CellSpacingSchema),
     height: Type.Optional(
       Type.Number({ minimum: 0, description: 'Cell height in points' })
     ),

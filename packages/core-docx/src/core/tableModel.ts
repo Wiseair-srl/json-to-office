@@ -73,6 +73,9 @@ export type Padding =
   | number
   | { bottom?: number; top?: number; right?: number; left?: number };
 
+/** Space before and after a cell's paragraph, in points. */
+export type CellSpacing = { before?: number; after?: number };
+
 export type CellDefaults = {
   color?: string;
   backgroundColor?: string;
@@ -82,6 +85,7 @@ export type CellDefaults = {
   borderColor?: BorderColor;
   borderSize?: BorderSize;
   padding?: Padding;
+  spacing?: CellSpacing;
   height?: number;
 };
 
@@ -173,6 +177,12 @@ export interface ResolvedCell<TComment, TRevision> {
   borders: ResolvedSides<ResolvedBorder>;
   /** Points, per side. Absent when no layer asked for padding. */
   padding?: ResolvedSides<number>;
+  /**
+   * Space before and after the cell's paragraph, in points, each from the
+   * nearest layer that states it. Absent when none does: the theme's tableCell
+   * style decides.
+   */
+  spacing?: CellSpacing;
   /**
    * A cell the source never wrote, kept only so the grid stays rectangular.
    *
@@ -371,6 +381,19 @@ function statedSides(
     right: stated('right'),
     bottom: stated('bottom'),
     left: stated('left'),
+  };
+}
+
+/** Space before and after, each side from the nearest layer stating it. */
+function mergeSpacing(
+  ...layers: (CellSpacing | undefined)[]
+): CellSpacing | undefined {
+  const before = layers.find((l) => l?.before !== undefined)?.before;
+  const after = layers.find((l) => l?.after !== undefined)?.after;
+  if (before === undefined && after === undefined) return undefined;
+  return {
+    ...(before !== undefined ? { before } : {}),
+    ...(after !== undefined ? { after } : {}),
   };
 }
 
@@ -654,6 +677,11 @@ function mergeCellDefaults(
       columnDef?.padding,
       tableDef?.padding
     ),
+    spacing: mergeSpacing(
+      cellDef?.spacing,
+      columnDef?.spacing,
+      tableDef?.spacing
+    ),
     height: cellDef?.height ?? columnDef?.height ?? tableDef?.height,
   };
 }
@@ -751,6 +779,12 @@ function mergeHeaderCellDefaults(
       headerTableDef?.padding,
       columnDef?.padding,
       tableDef?.padding
+    ),
+    spacing: mergeSpacing(
+      headerDef?.spacing,
+      headerTableDef?.spacing,
+      columnDef?.spacing,
+      tableDef?.spacing
     ),
     height:
       headerDef?.height ??
@@ -897,6 +931,7 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
         font: merged.font,
         borders: borders(merged, position),
         ...(merged.padding ? { padding: merged.padding } : {}),
+        ...(merged.spacing ? { spacing: merged.spacing } : {}),
       };
     }),
   };
@@ -978,6 +1013,8 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
           font: merged.font,
           borders: borders(merged, position),
           ...(merged.padding ? { padding: merged.padding } : {}),
+          ...(merged.spacing ? { spacing: merged.spacing } : {}),
+          ...(merged.spacing ? { spacing: merged.spacing } : {}),
         };
       }),
     };

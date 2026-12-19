@@ -2163,6 +2163,33 @@ export class Decompiler {
     }
     if (line) font.lineSpacing = line;
 
+    // The theme's tableCell (or tableHeader) style gives every cell the most
+    // common spacing; a cell whose paragraph style says otherwise — a dense
+    // "Text" style in a table of Normal ones — states its own.
+    const themed = (
+      this.derived.theme.styles as
+        | Record<string, { spacing?: { before?: number; after?: number } }>
+        | undefined
+    )?.[header ? 'tableHeader' : 'tableCell']?.spacing;
+    const spacing: Record<string, number> = {};
+    // Several paragraphs joined in one: the first with text opens the cell,
+    // the last with text closes it; an empty one around them leaves no line.
+    const written = paragraphs.filter((_, index) => texts[index]);
+    const formattingOf = (
+      paragraph: DocxIrParagraph
+    ): DocxIrParagraphFormatting =>
+      mergeParagraphFormatting(
+        this.source.paragraph(paragraph.styleId).paragraph,
+        paragraph.formatting
+      );
+    const opening = written.length > 0 ? formattingOf(written[0]) : truth;
+    const closing =
+      written.length > 0 ? formattingOf(written[written.length - 1]) : truth;
+    const before = points(opening.spacing?.beforeTwips ?? 0);
+    const after = points(closing.spacing?.afterTwips ?? 0);
+    if (first && before !== (themed?.before ?? 0)) spacing.before = before;
+    if (first && after !== (themed?.after ?? 0)) spacing.after = after;
+
     if (text && image) this.lose('inline-object', pointer);
     if (text || !image) {
       this.origins.push({
@@ -2171,7 +2198,6 @@ export class Decompiler {
         irIds,
       });
     }
-    void header;
     return {
       content: text || !image ? text : image,
       ...(revision ? { revision } : {}),
@@ -2205,6 +2231,7 @@ export class Decompiler {
         left: points(margins?.leftTwips ?? 108),
         right: points(margins?.rightTwips ?? 108),
       },
+      ...(Object.keys(spacing).length > 0 ? { spacing } : {}),
     };
   }
 

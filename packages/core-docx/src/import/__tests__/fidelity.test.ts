@@ -382,3 +382,64 @@ describe('a page break in one section', () => {
     expect(again).toMatch(/<w:pageBreakBefore\/>(?:(?!<\/w:p>).)*>Two</s);
   });
 });
+
+describe('a table cell in a paragraph style of its own', () => {
+  it('keeps the spacing of that style', async () => {
+    const zip = new AdmZip(
+      await generated(
+        [
+          {
+            name: 'table',
+            props: {
+              columns: [
+                {
+                  cells: [
+                    { content: 'One' },
+                    { content: 'Two' },
+                    { content: 'Dense' },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        (xml) =>
+          xml.replace(
+            /(<w:tc>(?:(?!<w:tc>).)*?<w:p>)<w:pPr>((?:(?!<\/w:pPr>).)*)<\/w:pPr>/gs,
+            (_all, head: string, body: string) =>
+              `${head}<w:pPr>${body.replace(/<w:spacing[^>]*\/>/, '')}<w:spacing w:before="120" w:after="120"/></w:pPr>`
+          )
+      )
+    );
+    const xml = zip
+      .readAsText('word/document.xml')
+      .replace(
+        /<w:spacing w:before="120" w:after="120"\/>(<\/w:pPr>(?:(?!<\/w:p>).)*>Dense<)/s,
+        '<w:pStyle w:val="Dense"/>$1'
+      );
+    zip.updateFile('word/document.xml', Buffer.from(xml));
+    zip.updateFile(
+      'word/styles.xml',
+      Buffer.from(
+        zip
+          .readAsText('word/styles.xml')
+          .replace(
+            '</w:styles>',
+            '<w:style w:type="paragraph" w:styleId="Dense"><w:name w:val="Dense"/><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:style></w:styles>'
+          )
+      )
+    );
+    const imported = await importDocx(zip.toBuffer());
+    expect((imported.theme.styles as any).tableCell.spacing).toEqual({
+      before: 6,
+      after: 6,
+    });
+    const table = flow(imported).find((n) => n.name === 'table')!;
+    const cells = table.props.columns[0].cells;
+    expect(cells.map((cell: any) => cell.spacing)).toEqual([
+      undefined,
+      undefined,
+      { before: 0, after: 0 },
+    ]);
+  });
+});

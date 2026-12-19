@@ -1792,3 +1792,13 @@ page numbering run on across the break, and a reader that treats the two
 breaks differently — LibreOffice keeps a paragraph's space before after a
 section break and drops it after a page break — lays them out as Word does.
 An empty `paragraph` with `pageBreak` is written as Word's manual page break instead, a `w:br w:type="page"` run as its content; no corpus case has one. `section.pageBreak` and `toc.pageBreak` still start a new section.
+
+### Floating drawings anchored in the paragraph before them
+
+One DOCX corpus golden moves, `blocks/image-floating-wrap-variants`: a
+floating `image` or `text-box` whose vertical position is relative to the
+page or a margin is no longer written in an empty paragraph of its own but
+appended to the paragraph before it, so the text after it no longer moves
+down a line. Its position does not depend on its anchor, so the drawings stay
+where they were (checked in LibreOffice); one placed against its paragraph or
+line keeps its own paragraph.
