@@ -370,7 +370,11 @@ describe('refusals', () => {
 
   it('writes nothing outside the output root, whatever was refused', async () => {
     const stray = (await fs.readdir(scratch)).filter(
-      (entry) => !entry.endsWith('.docx') && !/\.(txt|docm|doc)$/.test(entry)
+      (entry) =>
+        !entry.endsWith('.docx') &&
+        !/\.(txt|docm|doc|json)$/.test(entry) &&
+        !entry.startsWith('root-') &&
+        !entry.startsWith('small-')
     );
     expect(stray).toEqual(['out']);
   });
@@ -424,4 +428,242 @@ describe('themeNameFromFileName', () => {
   ])('%s → %s', (file, expected) => {
     expect(themeNameFromFileName(file)).toBe(expected);
   });
+});
+
+/**
+ * What an import leaves on disk, when imports overlap or are refused.
+ *
+ * Each case stands up its own server on its own root, so what is on disk at
+ * the end is exactly what the calls in that case put there.
+ */
+describe('files on disk', () => {
+  async function connect(
+    options: Parameters<typeof createToolDeps>[0] = {}
+  ): Promise<{
+    root: string;
+    import: (args: Record<string, unknown>) => Promise<any>;
+    callTool: (name: string, args: Record<string, unknown>) => Promise<any>;
+    close: () => Promise<void>;
+  }> {
+    const root = await fs.mkdtemp(path.join(scratch, 'root-'));
+    const server = createServer(
+      createToolDeps({
+        outputRoot: createOutputRoot({ flagDir: root }),
+        serverVersion: '9.9.9-test',
+        ...options,
+      })
+    );
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const local = new Client({ name: 'import-files', version: '1.0.0' });
+    await Promise.all([
+      server.connect(serverTransport),
+      local.connect(clientTransport),
+    ]);
+    const callTool = async (name: string, args: Record<string, unknown>) =>
+      ((await local.callTool({ name, arguments: args })) as any)
+        .structuredContent;
+    return {
+      root,
+      import: (args) => callTool('jto_docx_import', args),
+      callTool,
+      close: () => local.close(),
+    };
+  }
+
+  it(
+    'gives two imports running at once a theme and a media directory each',
+    async () => {
+      const session = await connect();
+      try {
+        const results = await Promise.all(
+          Array.from({ length: 4 }, () => session.import({ path: reportPath }))
+        );
+        for (const out of results) {
+          expect(out.ok, JSON.stringify(out.diagnostics)).toBe(true);
+          // Each theme file is the one its own import wrote.
+          const theme = JSON.parse(await fs.readFile(out.themePath, 'utf8'));
+          expect(theme.name).toBe(out.themeName);
+          expect(await fs.readdir(out.imagesDir)).toEqual(['image-001.png']);
+        }
+        expect(results.map((out) => out.themeName).sort()).toEqual([
+          'quarterly-report',
+          'quarterly-report-2',
+          'quarterly-report-3',
+          'quarterly-report-4',
+        ]);
+        expect(new Set(results.map((out) => out.imagesDir)).size).toBe(4);
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    "keeps an earlier workspace's pictures when a theme name is reused",
+    async () => {
+      const session = await connect();
+      try {
+        const first = await session.import({
+          path: reportPath,
+          themeName: 'house',
+        });
+        const second = await session.import({
+          path: reportPath,
+          themeName: 'house',
+        });
+        expect(second.ok).toBe(true);
+        // The named theme is replaced, as documented; the pictures are not.
+        expect(second.themePath).toBe(first.themePath);
+        expect(second.imagesDir).not.toBe(first.imagesDir);
+        expect(await fs.readdir(first.imagesDir)).toEqual(['image-001.png']);
+
+        const generated = await session.callTool('jto_generate', {
+          format: 'docx',
+          handle: first.handle,
+          themePath: first.themePath,
+        });
+        expect(generated.ok, JSON.stringify(generated.diagnostics)).toBe(true);
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'puts a replaced theme back, and keeps earlier pictures, when refused',
+    async () => {
+      const { createMemoryWorkspaceStore } = await import(
+        '../workspace/store.js'
+      );
+      const store = createMemoryWorkspaceStore({ maxWorkspaces: 1 });
+      const session = await connect({ workspaces: () => store });
+      try {
+        const first = await session.import({
+          path: reportPath,
+          themeName: 'house',
+        });
+        expect(first.ok).toBe(true);
+        // Edited since the import, as a theme on disk is meant to be.
+        const edited = '{"name":"house","edited":true}\n';
+        await fs.writeFile(first.themePath, edited);
+        const before = (await fs.readdir(session.root)).sort();
+
+        for (const images of ['files', 'inline']) {
+          const refused = await session.import({
+            path: reportPath,
+            themeName: 'house',
+            images,
+          });
+          expect(refused.ok).toBe(false);
+          expect(codes(refused)).toEqual([WORKSPACE_ERROR_CODES.LIMIT]);
+          expect(await fs.readFile(first.themePath, 'utf8')).toBe(edited);
+          expect(await fs.readdir(first.imagesDir)).toEqual(['image-001.png']);
+          expect((await fs.readdir(session.root)).sort()).toEqual(before);
+        }
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'leaves nothing behind when a step throws',
+    async () => {
+      const { createMemoryWorkspaceStore } = await import(
+        '../workspace/store.js'
+      );
+      const store = createMemoryWorkspaceStore();
+      const session = await connect({
+        workspaces: () => ({
+          ...store,
+          available: true,
+          create: async () => {
+            throw new Error('disk full');
+          },
+        }),
+      });
+      try {
+        const out = await session.import({ path: reportPath });
+        expect(out.ok).toBe(false);
+        expect(codes(out)).toEqual([ERROR_CODES.INTERNAL]);
+        expect(await fs.readdir(session.root)).toEqual([]);
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'leaves no empty media directory for a document without pictures',
+    async () => {
+      const session = await connect();
+      try {
+        const plain = path.join(scratch, 'plain.docx');
+        await fs.writeFile(
+          plain,
+          await docxOf([{ name: 'paragraph', props: { text: 'No pictures.' } }])
+        );
+        const out = await session.import({ path: plain });
+        expect(out.ok).toBe(true);
+        expect(out.imagesDir).toBeUndefined();
+        expect(await fs.readdir(session.root)).toEqual([
+          'plain.docx.theme.json',
+        ]);
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+});
+
+/**
+ * `jto_validate` stops reporting an unknown `props.theme` only when the theme
+ * file is one the render will apply — which each format decides its own way.
+ */
+describe('a themePath the render would not apply', () => {
+  const cases = [
+    {
+      format: 'docx',
+      document: {
+        name: 'docx',
+        props: { theme: 'no-such-theme' },
+        children: [{ name: 'paragraph', props: { text: 'Hello.' } }],
+      },
+    },
+    {
+      format: 'pptx',
+      document: {
+        name: 'pptx',
+        props: { theme: 'no-such-theme', slideWidth: 13.333, slideHeight: 7.5 },
+        children: [
+          {
+            name: 'slide',
+            props: {},
+            children: [{ name: 'text', props: { text: 'Hello.' } }],
+          },
+        ],
+      },
+    },
+  ];
+
+  it.each(cases)(
+    'still reports the unknown theme of a $format document',
+    async ({ format, document }) => {
+      const empty = path.join(scratch, `empty-${format}.theme.json`);
+      await fs.writeFile(empty, '{}');
+      const validated = await call('jto_validate', {
+        format,
+        document,
+        themePath: empty,
+      });
+      expect(codes(validated)).toContain(ERROR_CODES.UNKNOWN_THEME);
+    },
+    TIMEOUT_MS
+  );
 });

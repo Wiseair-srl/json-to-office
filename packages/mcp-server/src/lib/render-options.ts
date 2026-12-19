@@ -13,8 +13,9 @@
  * halves are reported by the same builder so they read the same.
  */
 
-import { readFile } from 'fs/promises';
 import path from 'path';
+
+import { runWithDiagnosticSink } from '@json-to-office/jto-ops';
 
 import type { FormatAdapter, FormatName } from './adapters.js';
 import { loadCore } from './core.js';
@@ -116,17 +117,27 @@ export function resolveThemePathOption(
 }
 
 /**
- * Whether a resolved `themePath` names a theme a render will actually load.
+ * Whether a resolved `themePath` names a theme a render will actually apply.
  *
- * `jto-ops` falls back to the document's own theme when the file is missing or
- * is not JSON, saying so in a host note. Validation asks the same question
- * first, so it only stops reporting an unknown `props.theme` when something
- * really takes its place.
+ * The adapter is asked rather than the file: each format validates a theme
+ * its own way before using it, and falls back to the document's own theme
+ * when the file is missing, is not JSON or is not a theme of that format.
+ * Validation only stops reporting an unknown `props.theme` when something
+ * really takes its place, so it has to reach the same verdict a render will.
+ *
+ * The probe's own "failed to load" note is dropped: the analysis that follows
+ * resolves the same path and reports it once.
  */
-export async function themeFileLoads(themePath: string): Promise<boolean> {
+export async function themeFileLoads(
+  adapter: FormatAdapter,
+  themePath: string
+): Promise<boolean> {
   try {
-    const parsed: unknown = JSON.parse(await readFile(themePath, 'utf8'));
-    return typeof parsed === 'object' && parsed !== null;
+    const loaded = await runWithDiagnosticSink(
+      () => undefined,
+      () => adapter.loadCustomThemes({ themePath })
+    );
+    return loaded !== undefined && Object.keys(loaded).length > 0;
   } catch {
     return false;
   }
