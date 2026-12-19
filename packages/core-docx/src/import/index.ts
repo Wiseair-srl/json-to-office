@@ -19,7 +19,7 @@ import {
 import { parseDocx, type ParseDocxOptions, type ParsedDocx } from './parser';
 import { promoteRepeatedSpans } from './promote';
 import { StyleResolver } from './styles';
-import { deriveTheme } from './theme';
+import { adoptHeadingBorders, deriveTheme } from './theme';
 
 export interface ImportDocxOptions extends ParseDocxOptions {
   /** Name of the derived theme, and of the document's `theme` prop. */
@@ -143,6 +143,7 @@ export async function decompileDocx(
         : undefined)
   );
   const derived = deriveTheme(ir, source, options.themeName ?? 'imported');
+  adoptHeadingBorders(ir, source, derived);
   const generated = await generatedStyles(derived.theme);
   const decompiler = new Decompiler(ir, source, generated, derived, findings);
   const document = decompiler.document();

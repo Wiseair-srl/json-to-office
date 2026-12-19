@@ -19,6 +19,7 @@ import type {
 } from '../ir/types';
 import {
   isOn,
+  mergeParagraphFormatting,
   type ResolvedParagraphStyle,
   type StyleResolver,
 } from './styles';
@@ -240,23 +241,30 @@ function themeStyle(
         : {}),
     };
   }
-  if (paragraph.borders) {
-    const borders: Record<string, unknown> = {};
-    for (const side of ['top', 'bottom', 'left', 'right', 'between'] as const) {
-      const border = paragraph.borders[side];
-      if (!border) continue;
-      borders[side] = {
-        style: border.style,
-        size: border.sizeEighthPoints ?? 4,
-        color: `#${(border.color?.hex ?? '000000').toUpperCase()}`,
-        ...(border.spacePoints !== undefined
-          ? { space: border.spacePoints }
-          : {}),
-      };
-    }
-    if (Object.keys(borders).length > 0) style.borders = borders;
-  }
+  const borders = themeBorders(paragraph.borders);
+  if (borders) style.borders = borders;
   return style;
+}
+
+/** Paragraph borders as a theme style states them; none when there are none. */
+export function themeBorders(
+  source: ResolvedParagraphStyle['paragraph']['borders']
+): Record<string, unknown> | undefined {
+  if (!source) return undefined;
+  const borders: Record<string, unknown> = {};
+  for (const side of ['top', 'bottom', 'left', 'right', 'between'] as const) {
+    const border = source[side];
+    if (!border || border.style === 'none' || border.style === 'nil') continue;
+    borders[side] = {
+      style: border.style,
+      size: border.sizeEighthPoints ?? 4,
+      color: `#${(border.color?.hex ?? '000000').toUpperCase()}`,
+      ...(border.spacePoints !== undefined
+        ? { space: border.spacePoints }
+        : {}),
+    };
+  }
+  return Object.keys(borders).length > 0 ? borders : undefined;
 }
 
 /** The value seen most often, or nothing for an empty list. */
@@ -390,7 +398,7 @@ export function deriveTheme(
       delete entry.keepLinesTogether;
       delete entry.widowControl;
       const stops = (resolved.paragraph.tabStops ?? []).filter(
-        (stop) => stop.type !== 'clear'
+        (stop) => stop.type !== 'clear' && stop.positionTwips >= 0
       );
       themeStyles[`TOC${tocLevel}`] = {
         ...entry,
@@ -532,4 +540,47 @@ export function deriveTheme(
     },
     characterStyleName: (styleId) => characterNames.get(styleId),
   };
+}
+
+/**
+ * A heading has no prop for a border and cannot name another style, so a
+ * border written on the headings themselves goes into their level's theme
+ * style, when every heading of that level has the same one. Word documents
+ * built by tools often state it that way rather than in the style.
+ */
+export function adoptHeadingBorders(
+  ir: DocxIR,
+  source: StyleResolver,
+  derived: DerivedTheme
+): void {
+  const byLevel = new Map<number, Set<string>>();
+  const visit = (blocks: readonly DocxIrBlock[]): void => {
+    for (const block of blocks) {
+      if (block.kind === 'table') {
+        for (const row of block.rows)
+          for (const cell of row.cells) visit(cell.children);
+        continue;
+      }
+      if (block.kind !== 'paragraph') continue;
+      const target = derived.styleTarget(block.styleId);
+      if (target.kind !== 'heading') continue;
+      const truth = mergeParagraphFormatting(
+        source.paragraph(block.styleId).paragraph,
+        block.formatting
+      );
+      const signatures = byLevel.get(target.level) ?? new Set<string>();
+      signatures.add(JSON.stringify(themeBorders(truth.borders) ?? null));
+      byLevel.set(target.level, signatures);
+    }
+  };
+  for (const section of ir.sections) visit(section.children);
+
+  const styles = (derived.theme.styles ?? {}) as Record<string, any>;
+  for (const [level, signatures] of byLevel) {
+    if (signatures.size !== 1) continue;
+    const borders = JSON.parse([...signatures][0]);
+    const style = styles[`heading${level}`];
+    if (!borders || !style) continue;
+    style.borders = borders;
+  }
 }

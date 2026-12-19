@@ -54,6 +54,9 @@ export type TableFontConfig = {
   fontWeight?: number;
   italic?: boolean;
   underline?: boolean;
+  case?: 'none' | 'upper' | 'smallCaps';
+  characterSpacing?: { type: 'condensed' | 'expanded'; value: number };
+  scale?: number;
   /** Line spacing of the cell's paragraph; overrides the theme's tableCell style. */
   lineSpacing?: LineSpacing;
 };

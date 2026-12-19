@@ -1,0 +1,206 @@
+/**
+ * Word behaviours the importer has to apply itself, because no prop states
+ * them: contextual spacing, the paragraph mark's size, theme fonts named
+ * beside a fallback, and an author's spacer that carries a section bookmark.
+ * Each is found by a round trip of a real document and checked here on a
+ * generated one, edited the way Word writes it.
+ */
+import AdmZip from 'adm-zip';
+import { describe, expect, it } from 'vitest';
+import { generateBufferFromJson } from '../../core/generator';
+import { importDocx, type ImportedDocx } from '../index';
+
+type Node = { name: string; props: Record<string, any> };
+
+async function generated(
+  children: unknown[],
+  edit: (xml: string) => string
+): Promise<Buffer> {
+  const zip = new AdmZip(
+    await generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [{ name: 'section', children }],
+    } as never)
+  );
+  const xml = zip.readAsText('word/document.xml');
+  const next = edit(xml);
+  if (next === xml) throw new Error('The edit changed nothing');
+  zip.updateFile('word/document.xml', Buffer.from(next));
+  return zip.toBuffer();
+}
+
+function flow(imported: ImportedDocx): Node[] {
+  return (
+    (imported.document as unknown as { children: Array<{ children: Node[] }> })
+      .children[0].children ?? []
+  );
+}
+
+const paragraphs = (texts: string[]) =>
+  texts.map((text) => ({ name: 'paragraph', props: { text } }));
+
+describe('contextual spacing', () => {
+  it('drops the space between paragraphs of one style, not around them', async () => {
+    const imported = await importDocx(
+      await generated(paragraphs(['One', 'Two', 'Three']), (xml) =>
+        xml.replaceAll(
+          '<w:spacing/>',
+          '<w:contextualSpacing/><w:spacing w:before="120" w:after="240"/>'
+        )
+      )
+    );
+    // A side left out is the generated style's, which has none.
+    const space = (node: Node) => ({
+      before: node.props.spacing?.before ?? 0,
+      after: node.props.spacing?.after ?? 0,
+    });
+    const [one, two, three] = flow(imported);
+    expect(space(one)).toEqual({ before: 6, after: 0 });
+    expect(space(two)).toEqual({ before: 0, after: 0 });
+    expect(space(three)).toEqual({ before: 0, after: 12 });
+  });
+});
+
+describe('an empty paragraph', () => {
+  it('is as tall as its paragraph mark says', async () => {
+    const imported = await importDocx(
+      await generated(paragraphs(['Above', 'x', 'Below']), (xml) =>
+        xml.replace(
+          /<w:p><w:pPr>(<w:pStyle w:val="Normal"\/><w:spacing\/>)<\/w:pPr><w:r><w:t xml:space="preserve">x<\/w:t><\/w:r><\/w:p>/,
+          '<w:p><w:pPr>$1<w:rPr><w:sz w:val="40"/></w:rPr></w:pPr></w:p>'
+        )
+      )
+    );
+    expect(flow(imported)[1].props).toMatchObject({
+      text: '',
+      font: { size: 20 },
+    });
+  });
+});
+
+describe('a theme font named beside a fallback', () => {
+  it('takes the theme font, as Word does', async () => {
+    const imported = await importDocx(
+      await generated(paragraphs(['Themed']), (xml) =>
+        xml.replace(
+          '<w:t xml:space="preserve">Themed',
+          '<w:rPr><w:rFonts w:ascii="Fallback Sans" w:hAnsi="Fallback Sans" w:asciiTheme="majorHAnsi" w:hAnsiTheme="majorHAnsi"/></w:rPr><w:t xml:space="preserve">Themed'
+        )
+      )
+    );
+    expect(JSON.stringify(flow(imported))).not.toContain('Fallback Sans');
+  });
+});
+
+describe('a section bookmark on an author spacer', () => {
+  it('keeps the spacer, which the generator never writes', async () => {
+    const imported = await importDocx(
+      await generated(paragraphs(['Spacer', 'Text']), (xml) =>
+        xml.replace(
+          /<w:p><w:pPr><w:pStyle w:val="Normal"\/><w:spacing\/><\/w:pPr>(<w:bookmarkStart[^>]*_Section_1[^>]*\/>)<w:r><w:t xml:space="preserve">Spacer<\/w:t><\/w:r><\/w:p>/,
+          '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="1200" w:lineRule="exact"/></w:pPr>$1</w:p>'
+        )
+      )
+    );
+    const nodes = flow(imported);
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0].props.text).toBe('');
+    expect(JSON.stringify(nodes[0].props)).toContain('"value":60');
+  });
+});
+
+describe('a border written on every heading of a level', () => {
+  it('goes into that level’s theme style', async () => {
+    const imported = await importDocx(
+      await generated(
+        [
+          { name: 'heading', props: { text: 'One', level: 1 } },
+          { name: 'paragraph', props: { text: 'Body' } },
+          { name: 'heading', props: { text: 'Two', level: 1 } },
+        ],
+        (xml) =>
+          xml.replaceAll(
+            '<w:pStyle w:val="Heading1"/>',
+            '<w:pStyle w:val="Heading1"/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="586CC9"/></w:pBdr>'
+          )
+      )
+    );
+    const styles = imported.theme.styles as Record<string, any>;
+    expect(styles.heading1.borders.bottom).toMatchObject({
+      style: 'single',
+      size: 12,
+      color: '#586CC9',
+    });
+    expect(
+      imported.report.findings.some((f) => f.construct === 'paragraph-border')
+    ).toBe(false);
+  });
+});
+
+describe('a table style with a header row and bands', () => {
+  it('gives each cell the part of the style its row turns on', async () => {
+    const source = await generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [
+        {
+          name: 'section',
+          children: [
+            {
+              name: 'table',
+              props: {
+                columns: [
+                  {
+                    header: { content: 'Head' },
+                    cells: [
+                      { content: 'a' },
+                      { content: 'b' },
+                      { content: 'c' },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+    const zip = new AdmZip(source);
+    const style =
+      '<w:style w:type="table" w:styleId="Banded"><w:name w:val="Banded"/>' +
+      '<w:tblStylePr w:type="firstRow"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="112233"/></w:tcPr></w:tblStylePr>' +
+      '<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="EEEEEE"/></w:tcPr></w:tblStylePr>' +
+      '</w:style>';
+    zip.updateFile(
+      'word/styles.xml',
+      Buffer.from(
+        zip
+          .readAsText('word/styles.xml')
+          .replace('</w:styles>', `${style}</w:styles>`)
+      )
+    );
+    zip.updateFile(
+      'word/document.xml',
+      Buffer.from(
+        zip
+          .readAsText('word/document.xml')
+          .replace(
+            '<w:tblPr>',
+            '<w:tblPr><w:tblStyle w:val="Banded"/><w:tblLook w:firstRow="1" w:noHBand="0"/>'
+          )
+      )
+    );
+    const imported = await importDocx(zip.toBuffer());
+    const table = flow(imported).find((n) => n.name === 'table')!;
+    const column = table.props.columns[0];
+    const fill = (cell: Record<string, any>, defaults?: Record<string, any>) =>
+      cell.backgroundColor ?? defaults?.backgroundColor;
+    expect(fill(column.header, table.props.headerCellDefaults)).toBe('#112233');
+    expect(
+      column.cells.map((cell: Record<string, any>) =>
+        fill(cell, table.props.cellDefaults)
+      )
+    ).toEqual(['#EEEEEE', 'transparent', '#EEEEEE']);
+  });
+});

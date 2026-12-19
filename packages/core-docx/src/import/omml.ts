@@ -291,7 +291,13 @@ function convertChildren(parent: XmlElement): string {
 
 /** The LaTeX for one `m:oMath`. */
 export function ommlToLatex(math: XmlElement): string {
-  return convertChildren(math)
-    .replace(/ {2,}/g, ' ')
-    .replaceAll(KEPT_SPACE, ' ');
+  return (
+    convertChildren(math)
+      .replace(/ {2,}/g, ' ')
+      .replaceAll(KEPT_SPACE, ' ')
+      // `{{` and `}}` read as a template slot in authoring JSON; a space
+      // between the braces means the same to LaTeX.
+      .replace(/\{(?=\{)/g, '{ ')
+      .replace(/\}(?=\})/g, '} ')
+  );
 }

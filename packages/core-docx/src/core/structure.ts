@@ -43,6 +43,8 @@ export interface DocumentMetadata {
 export interface ProcessedSection {
   components: ComponentDefinition[];
   header?: ComponentDefinition[] | 'linkToPrevious';
+  firstPageHeader?: ComponentDefinition[];
+  firstPageFooter?: ComponentDefinition[];
   footer?: ComponentDefinition[] | 'linkToPrevious';
   /** True if this section originates from an explicit Section component */
   isExplicitSection?: boolean;
@@ -213,6 +215,8 @@ export async function extractSections(
         components: sectionComponents,
         header: component.props?.header,
         footer: component.props?.footer,
+        firstPageHeader: component.props?.firstPageHeader,
+        firstPageFooter: component.props?.firstPageFooter,
         isExplicitSection: true,
         // Page break is handled at layout level (sections render no title of
         // their own — a visible title is an explicit heading child; the

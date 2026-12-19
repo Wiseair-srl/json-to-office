@@ -45,6 +45,18 @@ export const createSectionPropsSchema = (componentRef?: TSchema) =>
           }),
         ])
       ),
+      firstPageHeader: Type.Optional(
+        Type.Array(componentRef || Type.Any(), {
+          description:
+            "Header of the section's first page, shown there instead of `header` (Word's different first page). An empty array leaves the first page without one.",
+        })
+      ),
+      firstPageFooter: Type.Optional(
+        Type.Array(componentRef || Type.Any(), {
+          description:
+            "Footer of the section's first page, shown there instead of `footer`. An empty array leaves the first page without one.",
+        })
+      ),
       pageBreak: Type.Optional(
         Type.Boolean({
           description: 'Insert page break before section',

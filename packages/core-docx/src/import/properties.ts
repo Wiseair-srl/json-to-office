@@ -156,14 +156,15 @@ export function readRunProperties(
   const rFonts = child(rPr, 'w:rFonts');
   if (rFonts) {
     const themed = rFonts.attrs['w:asciiTheme'] ?? rFonts.attrs['w:hAnsiTheme'];
+    // Within one element a theme font wins over a named one: Word keeps the
+    // name only as a fallback for readers without the theme.
+    const fromTheme = themed
+      ? themed.startsWith('major')
+        ? fonts.major
+        : fonts.minor
+      : undefined;
     const family =
-      rFonts.attrs['w:ascii'] ??
-      rFonts.attrs['w:hAnsi'] ??
-      (themed
-        ? themed.startsWith('major')
-          ? fonts.major
-          : fonts.minor
-        : undefined);
+      fromTheme ?? rFonts.attrs['w:ascii'] ?? rFonts.attrs['w:hAnsi'];
     assign(out, 'fontFamily', family || undefined);
   }
   const size = int(child(rPr, 'w:sz'), 'w:val');
@@ -383,6 +384,7 @@ export function readParagraphProperties(
     if (stops.length > 0) out.tabStops = stops;
   }
   assign(out, 'keepNext', toggle(child(pPr, 'w:keepNext')));
+  assign(out, 'contextualSpacing', toggle(child(pPr, 'w:contextualSpacing')));
   assign(out, 'keepLines', toggle(child(pPr, 'w:keepLines')));
   assign(out, 'pageBreakBefore', toggle(child(pPr, 'w:pageBreakBefore')));
   assign(out, 'widowControl', toggle(child(pPr, 'w:widowControl')));

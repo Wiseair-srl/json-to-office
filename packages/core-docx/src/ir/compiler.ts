@@ -895,7 +895,36 @@ function compileSectionBody(
   );
   if (footers) compiled.footers = { default: footers };
 
-  if (headers || footers) {
+  // A different first page: its own chrome, and Word told to use it.
+  const firstHeader = compilePart(
+    section.firstPageHeader,
+    'header',
+    index,
+    chromeMeasureTwips,
+    ctx,
+    'first'
+  );
+  const firstFooter = compilePart(
+    section.firstPageFooter,
+    'footer',
+    index,
+    chromeMeasureTwips,
+    ctx,
+    'first'
+  );
+  if (section.firstPageHeader || section.firstPageFooter) {
+    compiled.properties = { ...compiled.properties, titlePage: true };
+    compiled.headers = {
+      ...compiled.headers,
+      first: firstHeader ?? { id: `header:s${index}:first`, children: [] },
+    };
+    compiled.footers = {
+      ...compiled.footers,
+      first: firstFooter ?? { id: `footer:s${index}:first`, children: [] },
+    };
+  }
+
+  if (headers || footers || firstHeader || firstFooter) {
     ctx.features.require('headers-footers', `${path}.headers`);
   }
 
@@ -928,11 +957,12 @@ function compilePart(
   kind: 'header' | 'footer',
   sectionIndex: number,
   measureTwips: number,
-  ctx: CompileContext
+  ctx: CompileContext,
+  slot: 'default' | 'first' = 'default'
 ): DocxIrHeaderFooter | undefined {
   if (!part) return undefined;
 
-  const id = `${kind}:s${sectionIndex}:default`;
+  const id = `${kind}:s${sectionIndex}:${slot}`;
   const children: DocxIrBlock[] = [];
   // `enabled: false` is stripped from body content while sections are being
   // flattened; header and footer content never passes through that, so it is
@@ -944,7 +974,7 @@ function compilePart(
     const component = withChromeTableDefaults(authored, ctx.theme);
     const scope: ComponentScope = {
       ctx,
-      path: `sections[${sectionIndex}].${kind}s.default.children[${i}]`,
+      path: `sections[${sectionIndex}].${kind}s.${slot}.children[${i}]`,
       id: headerFooterBlockId(id, [i]),
       measureTwips,
     };
@@ -4490,6 +4520,32 @@ function chartTextFont(theme: ThemeConfig): DocxIrChartTextFont {
   };
 }
 
+/** The theme's chart text with what the chart's own `font` states on top. */
+function chartFont(
+  base: DocxIrChartTextFont,
+  font: Record<string, any> | undefined,
+  ctx: CompileContext
+): DocxIrChartTextFont {
+  if (!font) return base;
+  let color = base.color;
+  if (typeof font.color === 'string') {
+    try {
+      color = resolveColor(font.color, ctx.theme);
+    } catch {
+      // An unresolvable colour keeps the theme's.
+    }
+  }
+  return {
+    fontFamily:
+      typeof font.family === 'string' && font.family
+        ? font.family
+        : base.fontFamily,
+    fontSize: typeof font.size === 'number' ? font.size : base.fontSize,
+    bold: typeof font.bold === 'boolean' ? font.bold : base.bold,
+    color,
+  };
+}
+
 /**
  * Lower a `chart` component to a chart run.
  *
@@ -4707,7 +4763,7 @@ function compileChart(
     ...(typeof props.valAxisTitle === 'string'
       ? { valueAxisTitle: props.valAxisTitle }
       : {}),
-    textFont: chartTextFont(ctx.theme),
+    textFont: chartFont(chartTextFont(ctx.theme), props.font, ctx),
     ...(typeof props.alt === 'string' && props.alt
       ? { altText: props.alt }
       : {}),
@@ -5321,6 +5377,17 @@ function compileTable(
           : { kind: 'percent', value: model.width.size },
       // Fixed layout is what the pipeline has always produced.
       layout: 'fixed',
+      ...(props.floating
+        ? {
+            floating: {
+              ...compileTableFloat(props.floating, ctx),
+              // A table that may not overlap another says so: Word moves it.
+              ...(props.floating.allowOverlap === false
+                ? { overlap: 'never' as const }
+                : {}),
+            },
+          }
+        : {}),
     },
   ];
 }
@@ -5898,6 +5965,16 @@ function cellRunFormatting(
     bold: weighted.bold ?? false,
     italic: weighted.italic ?? false,
     ...(cell.font?.underline ? { underline: { type: 'single' } } : {}),
+    ...(cell.font?.case !== undefined ? capsFormatting(cell.font.case) : {}),
+    ...(cell.font?.characterSpacing
+      ? {
+          characterSpacingTwentieths:
+            cell.font.characterSpacing.type === 'condensed'
+              ? -cell.font.characterSpacing.value
+              : cell.font.characterSpacing.value,
+        }
+      : {}),
+    ...(cell.font?.scale ? { scalePercent: cell.font.scale } : {}),
     ...(cell.color || baseStyle.color
       ? { color: irColor(cell.color || baseStyle.color) }
       : {}),

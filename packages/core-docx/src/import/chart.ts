@@ -183,8 +183,28 @@ export function readChart(
     ? richText(child(valueAxes[0], 'c:title'))
     : undefined;
 
-  const defaults = descendants(child(space, 'c:txPr') ?? space, 'a:defRPr')[0];
-  const size100 = Number(defaults?.attrs.sz);
+  // The chart-wide text style, then the axes': Word often leaves the
+  // chart-wide one bare and styles the tick labels instead.
+  const textStyles = [
+    child(space, 'c:txPr'),
+    ...['c:catAx', 'c:dateAx', 'c:valAx'].flatMap((name) =>
+      plotArea
+        ? elements(plotArea, name).map((axis) => child(axis, 'c:txPr'))
+        : []
+    ),
+  ]
+    .map((txPr) => (txPr ? descendants(txPr, 'a:defRPr')[0] : undefined))
+    .filter((style): style is NonNullable<typeof style> => Boolean(style));
+  const stated = (has: (style: (typeof textStyles)[number]) => boolean) =>
+    textStyles.find(has);
+  const size100 = Number(
+    stated((style) => Number(style.attrs.sz) > 0)?.attrs.sz
+  );
+  const typeface = stated((style) =>
+    Boolean(child(style, 'a:latin')?.attrs.typeface)
+  );
+  const colored = stated((style) => fillColor(style) !== undefined);
+  const weighted = stated((style) => style.attrs.b !== undefined);
   return {
     kind: 'chart',
     chartType,
@@ -203,10 +223,10 @@ export function readChart(
       : {}),
     ...(valueAxisTitle ? { valueAxisTitle } : {}),
     textFont: {
-      fontFamily: child(defaults, 'a:latin')?.attrs.typeface || 'Calibri',
+      fontFamily: child(typeface, 'a:latin')?.attrs.typeface || 'Calibri',
       fontSize: Number.isFinite(size100) && size100 > 0 ? size100 / 100 : 10,
-      bold: defaults?.attrs.b === '1',
-      color: fillColor(defaults) ?? '595959',
+      bold: weighted?.attrs.b === '1',
+      color: (colored && fillColor(colored)) ?? '595959',
     },
   };
 }

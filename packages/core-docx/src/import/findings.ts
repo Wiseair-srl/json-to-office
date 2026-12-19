@@ -99,7 +99,7 @@ const DECISIONS = {
   ],
   'header-variant': [
     'approximate',
-    'First-page or even-page header or footer: the default one is used',
+    'Even-page header or footer: the default one is used',
   ],
   'run-formatting': [
     'approximate',

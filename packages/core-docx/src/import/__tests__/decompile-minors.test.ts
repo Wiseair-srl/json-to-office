@@ -155,7 +155,7 @@ describe('columns', () => {
 });
 
 describe('a paragraph border of its own', () => {
-  it('is reported as dropped, not as moved to a named style', async () => {
+  it('is kept through a copy of its style that has it', async () => {
     const imported = await importDocx(
       await generated(
         [{ name: 'paragraph', props: { text: 'Ruled.' } }],
@@ -169,10 +169,24 @@ describe('a paragraph border of its own', () => {
           )
       )
     );
-    const border = imported.report.findings.find(
-      (entry) => entry.construct === 'paragraph-border'
-    );
-    expect(border?.outcome).toBe('drop');
+    expect(
+      imported.report.findings.some(
+        (entry) => entry.construct === 'paragraph-border'
+      )
+    ).toBe(false);
+    const paragraph = (
+      imported.document as unknown as {
+        children: Array<{ children: Array<{ props: Record<string, any> }> }>;
+      }
+    ).children[0].children[0];
+    const style = (imported.theme.styles as Record<string, any>)[
+      paragraph.props.themeStyle
+    ];
+    expect(style.borders.bottom).toMatchObject({
+      style: 'single',
+      size: 8,
+      color: '#FF0000',
+    });
   });
 });
 
