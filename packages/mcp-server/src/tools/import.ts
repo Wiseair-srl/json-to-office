@@ -366,6 +366,12 @@ interface Staging {
   themeClaimed: boolean;
   /** This import has started writing the theme, so the file is its doing. */
   themeWritten: boolean;
+  /**
+   * What this import last put in the theme file: nothing after a claim, the
+   * theme once written. Rollback acts on the file only while it still holds
+   * this, so a write by anything else in the meantime is left standing.
+   */
+  ownTheme: Buffer;
   /** The theme a caller-given name replaces, as it was before this import. */
   previousTheme?: { bytes: Buffer; mode: number };
   /** The media directory this import created, relative to the output root. */
@@ -460,6 +466,7 @@ async function stageTheme(
     themePath: '',
     themeClaimed: false,
     themeWritten: false,
+    ownTheme: Buffer.alloc(0),
     async rollback() {
       if (staging.mediaDir !== undefined) {
         await fs
@@ -469,6 +476,18 @@ async function stageTheme(
       // A caller-named theme this import never got as far as writing is left
       // exactly as it is: whatever is there now, this import did not put it.
       if (!staging.themeClaimed && !staging.themeWritten) return [];
+      // Still this import's? A write that failed part-way leaves the start
+      // of it, which counts; anything else was put there by someone else —
+      // another tool naming the same file, another process — and is theirs.
+      const current = await fs
+        .readFile(staging.themePath)
+        .catch(() => undefined);
+      if (
+        current !== undefined &&
+        !staging.ownTheme.subarray(0, current.length).equals(current)
+      ) {
+        return [];
+      }
       const { previousTheme } = staging;
       if (previousTheme === undefined) {
         await fs.rm(staging.themePath, { force: true }).catch(() => undefined);
@@ -919,14 +938,14 @@ export function register(server: McpServer, deps: ToolDeps): void {
               }
 
               staging.themeWritten = true;
-              const theme = await deliverArtifact(
-                Buffer.from(`${JSON.stringify(imported.theme, null, 2)}\n`),
-                {
-                  filename: themeFileName(themeName),
-                  mimeType: 'application/json',
-                  outputRoot: deps.outputRoot,
-                }
+              staging.ownTheme = Buffer.from(
+                `${JSON.stringify(imported.theme, null, 2)}\n`
               );
+              const theme = await deliverArtifact(staging.ownTheme, {
+                filename: themeFileName(themeName),
+                mimeType: 'application/json',
+                outputRoot: deps.outputRoot,
+              });
               if (!theme.ok) return await refused(theme);
               if (theme.artifact.mode !== 'path') {
                 return await refused(
