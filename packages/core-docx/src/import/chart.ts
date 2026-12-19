@@ -228,5 +228,15 @@ export function readChart(
       bold: weighted?.attrs.b === '1',
       color: (colored && fillColor(colored)) ?? '595959',
     },
+    statedTextFont: {
+      ...(child(typeface, 'a:latin')?.attrs.typeface
+        ? { fontFamily: child(typeface, 'a:latin')!.attrs.typeface }
+        : {}),
+      ...(Number.isFinite(size100) && size100 > 0
+        ? { fontSize: size100 / 100 }
+        : {}),
+      ...(weighted ? { bold: weighted.attrs.b === '1' } : {}),
+      ...(colored && fillColor(colored) ? { color: fillColor(colored)! } : {}),
+    },
   };
 }

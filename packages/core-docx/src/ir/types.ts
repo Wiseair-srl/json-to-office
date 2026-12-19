@@ -751,6 +751,12 @@ export interface DocxIrChartRun {
    * titles at its own large, bold default.
    */
   textFont: DocxIrChartTextFont;
+  /**
+   * Which parts of `textFont` an imported chart states itself; the rest are
+   * defaults filled in for the renderers. Read by the import only, so a
+   * chart that states nothing keeps the generator's own text style.
+   */
+  statedTextFont?: Partial<DocxIrChartTextFont>;
   altText?: string;
   /** Absent makes it an inline drawing rather than an anchored one. */
   floating?: DocxIrFloating;

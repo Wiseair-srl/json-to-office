@@ -20,6 +20,7 @@
 import type {
   DocxIR,
   DocxIrBlock,
+  DocxIrChartTextFont,
   DocxIrBorder,
   DocxIrBorders,
   DocxIrIndent,
@@ -142,6 +143,51 @@ function wrappedTable(table: DocxIrTable): DocxIrTable | undefined {
   return content.length === 1 && content[0].kind === 'table'
     ? content[0]
     : undefined;
+}
+
+/**
+ * What a one-cell wrapper table adds around what it holds, as a `text-box`
+ * style: padding past Word's default cell margins, a fill, drawn borders.
+ * `undefined` when it adds nothing, so the table inside can take its place.
+ */
+function wrapperBox(table: DocxIrTable): Record<string, any> | undefined {
+  const cell = table.rows[0].cells[0];
+  const margins = cell.margins ?? table.cellMargins;
+  const sides = ['top', 'right', 'bottom', 'left'] as const;
+  const marginOf = (side: (typeof sides)[number]): number =>
+    margins?.[`${side}Twips`] ??
+    (side === 'left' || side === 'right' ? 108 : 0);
+  const padded = sides.some(
+    (side) => marginOf(side) !== (side === 'left' || side === 'right' ? 108 : 0)
+  );
+  const borders = { ...table.borders, ...cell.borders };
+  const drawnSides = sides.filter((side) => drawn(borders[side]));
+  const fill = cell.shading?.fill.hex;
+  if (!padded && drawnSides.length === 0 && !fill) return undefined;
+  const style: Record<string, any> = {
+    padding: Object.fromEntries(
+      sides.map((side) => [side, points(marginOf(side))])
+    ),
+  };
+  if (drawnSides.length > 0) {
+    style.border = Object.fromEntries(
+      sides.map((side) => {
+        const border = drawn(borders[side]);
+        return [
+          side,
+          border
+            ? {
+                style: border.style === 'double' ? 'double' : 'solid',
+                width: (border.sizeEighthPoints ?? 4) / 8,
+                color: hexProp(border.color?.hex ?? '000000'),
+              }
+            : { style: 'none' },
+        ];
+      })
+    );
+  }
+  if (fill && fill !== 'auto') style.shading = { fill: hexProp(fill) };
+  return style;
 }
 
 /**
@@ -418,6 +464,19 @@ function dividerOf(
       left > 0 && right > 0 ? 'center' : left > 0 ? 'right' : 'left';
   }
   return { name: 'divider', props };
+}
+
+/** A chart's `font`, from the text style it states. */
+function chartFontProp(stated: Partial<DocxIrChartTextFont>): {
+  font?: Record<string, unknown>;
+} {
+  const font: Record<string, unknown> = {
+    ...(stated.fontFamily ? { family: stated.fontFamily } : {}),
+    ...(stated.fontSize ? { size: stated.fontSize } : {}),
+    ...(stated.bold ? { bold: true } : {}),
+    ...(stated.color ? { color: hexProp(stated.color) } : {}),
+  };
+  return Object.keys(font).length > 0 ? { font } : {};
 }
 
 /** The ids of the section bookmarks that start (or end) among some blocks. */
@@ -1810,12 +1869,9 @@ export class Decompiler {
           ...(object.valueAxisTitle
             ? { valAxisTitle: object.valueAxisTitle }
             : {}),
-          font: {
-            family: object.textFont.fontFamily,
-            size: object.textFont.fontSize,
-            ...(object.textFont.bold ? { bold: true } : {}),
-            color: hexProp(object.textFont.color),
-          },
+          // Only what the chart states: one that states nothing keeps the
+          // generator's own text style, as its source did.
+          ...chartFontProp(object.statedTextFont ?? object.textFont),
           width: Math.round((object.widthEmu / 914400) * 1000) / 1000,
           height: Math.round((object.heightEmu / 914400) * 1000) / 1000,
           ...(object.altText ? { alt: object.altText } : {}),
@@ -2481,6 +2537,17 @@ export class Decompiler {
     // often the handle that positions it: the table inside is the content,
     // and takes the wrapper's place on the page.
     const wrapped = wrappedTable(table);
+    // A wrapper that pads, fills or borders what it holds is a box around
+    // it, as a `text-box` is generated: lifting the table out would drop
+    // that and move it. A floating one keeps being the handle it is.
+    const box = wrapped && !table.floating ? wrapperBox(table) : undefined;
+    if (wrapped && box) {
+      return {
+        name: 'text-box',
+        props: { style: box },
+        children: [this.table(wrapped, `${pointer}/children/0`)],
+      };
+    }
     if (wrapped) {
       return this.table(
         {

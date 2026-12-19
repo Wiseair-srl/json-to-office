@@ -48,8 +48,8 @@ export const DOCX_IMPORT_KNOWN_GAPS: Record<string, number> = {
   'blocks/text-box-inline-styled': 0.9,
   // run-formatting:approximate×3,inline-object:approximate×1,table-cell-blocks:approximate×1
   'blocks/text-box-mixed-children': 0.05,
-  // nested-table:approximate×1,table-cell-blocks:approximate×1
-  'blocks/text-box-nested-columns': 0.3,
+  // The box comes back as a text-box around the table it holds
+  'blocks/text-box-nested-columns': 0.85,
   // nested-table:approximate×1,table-cell-blocks:approximate×1,table-layout:approximate×1
   'blocks/text-box-nested-columns-floating': 0,
   // nested-table:approximate×1,table-cell-blocks:approximate×1

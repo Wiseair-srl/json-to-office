@@ -656,3 +656,71 @@ describe('a picture floated above a break that clears it', () => {
     expect(second).toMatchObject({ name: 'paragraph', props: { text: '' } });
   });
 });
+
+describe('a chart that states no text style of its own', () => {
+  it("comes back without a font, keeping the generator's own", async () => {
+    const source = await generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [
+        {
+          name: 'section',
+          children: [
+            {
+              name: 'chart',
+              props: {
+                type: 'pie',
+                data: [{ name: 'Share', labels: ['A', 'B'], values: [3, 7] }],
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+    const imported = await importDocx(source);
+    const chart = flow(imported).find((n) => n.name === 'chart')!;
+    expect(chart.props.font?.color).not.toBe('#595959');
+  });
+});
+
+describe('a one-cell table that pads the table it holds', () => {
+  it('comes back as a text-box around it, not as the table alone', async () => {
+    const source = await generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [
+        {
+          name: 'section',
+          children: [
+            {
+              name: 'text-box',
+              props: {
+                style: { padding: { top: 6, right: 6, bottom: 6, left: 6 } },
+              },
+              children: [
+                {
+                  name: 'columns',
+                  props: { columns: 2 },
+                  children: [
+                    { name: 'paragraph', props: { text: 'Left' } },
+                    { name: 'paragraph', props: { text: 'Right' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    } as never);
+    const imported = await importDocx(source);
+    const [box] = flow(imported) as Array<Node & { children?: Node[] }>;
+    expect(box.name).toBe('text-box');
+    expect(box.props.style.padding).toEqual({
+      top: 6,
+      right: 6,
+      bottom: 6,
+      left: 6,
+    });
+    expect(box.children?.[0].name).toBe('table');
+  });
+});
