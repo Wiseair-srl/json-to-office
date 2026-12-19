@@ -435,6 +435,25 @@ export function collectUnsupportedCellContent(
           region.path,
           `${path}/props`,
           (content, contentPath) => {
+            if (Array.isArray(content)) {
+              // A cell of several paragraphs holds text, one paragraph each.
+              content.forEach((item, index) => {
+                const itemName = item?.name;
+                if (typeof itemName !== 'string' || itemName === 'paragraph')
+                  return;
+                if (!STANDARD_COMPONENT_NAMES.has(itemName)) return;
+                errors.push({
+                  path: `${contentPath}/${index}`,
+                  message:
+                    `A table cell of several paragraphs cannot hold a "${itemName}": ` +
+                    'each item is a paragraph, so it is a string or a "paragraph".',
+                  code: 'unsupported_cell_content',
+                  value: itemName,
+                  suggestion: `Give the ${itemName} a cell of its own, as the cell's only content.`,
+                });
+              });
+              return;
+            }
             const name = content?.name;
             if (
               typeof name !== 'string' ||

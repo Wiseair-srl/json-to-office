@@ -5444,31 +5444,36 @@ function compileTable(
   // Each cell's text, back to the string that holds it. Only the column
   // shape has one string per cell to point at.
   if (Array.isArray(props.columns)) {
-    const cellPath = (column: number, slot: string): string | undefined => {
+    /** The string a cell's `index`th paragraph comes from, if it has one. */
+    const cellPath = (
+      column: number,
+      slot: string,
+      index: number
+    ): string | undefined => {
       const cell = (props.columns[column] ?? {})[slot.split('/')[0]];
       const holder = slot.includes('/')
         ? cell?.[Number(slot.split('/')[1])]
         : cell;
-      const content = holder?.content;
-      if (typeof content === 'string') {
-        return `props/columns/${column}/${slot}/content`;
-      }
-      if (content?.name === 'paragraph') {
-        return `props/columns/${column}/${slot}/content/props/text`;
-      }
+      const several = Array.isArray(holder?.content);
+      const content = several ? holder.content[index] : holder?.content;
+      const at = `props/columns/${column}/${slot}/content${several ? `/${index}` : ''}`;
+      if (typeof content === 'string') return at;
+      if (content?.name === 'paragraph') return `${at}/props/text`;
       return undefined;
     };
     rows.forEach((row, rowIndex) => {
       const body = model.header ? rowIndex - 1 : rowIndex;
       row.cells.forEach((cell, column) => {
-        const first = cell.children[0];
-        const textPath = cellPath(
-          column,
-          body < 0 ? 'header' : `cells/${body}`
-        );
-        if (first?.kind === 'paragraph' && textPath) {
-          recordBlockOrigin(ctx, first.id, component, textPath);
-        }
+        cell.children.forEach((block, index) => {
+          const textPath = cellPath(
+            column,
+            body < 0 ? 'header' : `cells/${body}`,
+            index
+          );
+          if (block.kind === 'paragraph' && textPath) {
+            recordBlockOrigin(ctx, block.id, component, textPath);
+          }
+        });
       });
     });
   }
@@ -5716,46 +5721,108 @@ function compileTableCell(
   // The cell's own `font.lineSpacing` wins over the theme's tableCell style,
   // the same precedence its sibling font fields get in cellRunFormatting.
   const cellLine = compileLineSpacing(cell.font?.lineSpacing);
-  const paragraph: DocxIrParagraph = {
-    kind: 'paragraph',
-    id: scope.id,
-    path: scope.path,
-    // A cell paragraph names no style: it takes its run properties from the
-    // cell, not from Normal, so naming one would layer body-prose spacing back
-    // on top of the dense table spacing.
-    children: cellChildren(cell, baseStyle, scope, rowRevision),
-    formatting: {
-      alignment: cell.missing
-        ? 'left'
-        : compileAlignment(cell.horizontalAlignment)!,
-      spacing: {
-        // The cell's own `spacing` wins over the theme's tableCell style.
-        beforeTwips:
-          cell.spacing?.before !== undefined
-            ? pointsToTwips(cell.spacing.before)
-            : spacing.before,
-        afterTwips:
-          cell.spacing?.after !== undefined
-            ? pointsToTwips(cell.spacing.after)
-            : spacing.after,
-        ...(cellLine
-          ? {
-              ...(cellLine.lineTwips !== undefined
-                ? { lineTwips: cellLine.lineTwips }
-                : {}),
-              lineRule: cellLine.lineRule,
-            }
-          : spacing.line !== undefined
-            ? { lineTwips: spacing.line, lineRule: lineRule(spacing.lineRule) }
-            : {}),
-      },
-      ...(keepNext ? { keepNext: true } : {}),
+  /**
+   * One paragraph of the cell. A paragraph item of an array may state its own
+   * `spacing` and `alignment`; everything else comes from the cell.
+   */
+  const cellParagraph = (
+    held: ResolvedCell<unknown, unknown>,
+    id: string,
+    own: {
+      spacing?: { before?: number; after?: number };
+      alignment?: string;
+      lineSpacing?: unknown;
     },
-    ...(markRevision ? { markRevision } : {}),
+    mark: DocxIrParagraphMarkRevision | undefined
+  ): DocxIrParagraph => {
+    const line =
+      own.lineSpacing !== undefined
+        ? compileLineSpacing(own.lineSpacing as never)
+        : cellLine;
+    return {
+      kind: 'paragraph',
+      id,
+      path: scope.path,
+      // A cell paragraph names no style: it takes its run properties from the
+      // cell, not from Normal, so naming one would layer body-prose spacing back
+      // on top of the dense table spacing.
+      children: cellChildren(held, baseStyle, { ...scope, id }, rowRevision),
+      formatting: {
+        alignment: cell.missing
+          ? 'left'
+          : compileAlignment(
+              (own.alignment as typeof cell.horizontalAlignment | undefined) ??
+                cell.horizontalAlignment
+            )!,
+        spacing: {
+          // The cell's own `spacing` wins over the theme's tableCell style, and
+          // a paragraph's own over the cell's.
+          beforeTwips:
+            own.spacing?.before !== undefined
+              ? pointsToTwips(own.spacing.before)
+              : cell.spacing?.before !== undefined
+                ? pointsToTwips(cell.spacing.before)
+                : spacing.before,
+          afterTwips:
+            own.spacing?.after !== undefined
+              ? pointsToTwips(own.spacing.after)
+              : cell.spacing?.after !== undefined
+                ? pointsToTwips(cell.spacing.after)
+                : spacing.after,
+          ...(line
+            ? {
+                ...(line.lineTwips !== undefined
+                  ? { lineTwips: line.lineTwips }
+                  : {}),
+                lineRule: line.lineRule,
+              }
+            : spacing.line !== undefined
+              ? {
+                  lineTwips: spacing.line,
+                  lineRule: lineRule(spacing.lineRule),
+                }
+              : {}),
+        },
+        ...(keepNext ? { keepNext: true } : {}),
+      },
+      ...(mark ? { markRevision: mark } : {}),
+    };
   };
 
+  // A cell of several paragraphs: one per item, the first under the cell's
+  // own id. A paragraph item may state its own `spacing`, `alignment` and
+  // `font.lineSpacing`. A comment covers the first; a revision cannot be stated
+  // on one.
+  const items = cell.items;
+  const paragraphs: DocxIrParagraph[] = items
+    ? items.map((item, index) => {
+        const props =
+          typeof item === 'object'
+            ? ((item.props ?? {}) as Record<string, any>)
+            : {};
+        return cellParagraph(
+          {
+            ...cell,
+            content: item,
+            items: undefined,
+            ...(index > 0 ? { comment: undefined } : {}),
+          },
+          index === 0 ? scope.id : `${scope.id}:p${index}`,
+          {
+            ...(props.spacing ? { spacing: props.spacing } : {}),
+            ...(props.alignment ? { alignment: props.alignment } : {}),
+            ...(props.font?.lineSpacing !== undefined
+              ? { lineSpacing: props.font.lineSpacing }
+              : {}),
+          },
+          // A revision id marks one paragraph mark only.
+          index === 0 ? markRevision : undefined
+        );
+      })
+    : [cellParagraph(cell, scope.id, {}, markRevision)];
+
   return {
-    children: [paragraph],
+    children: paragraphs,
     ...(cell.missing
       ? {}
       : {

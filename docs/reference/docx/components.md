@@ -421,7 +421,7 @@ The header row emits `<w:tblHeader/>` unless `repeatHeaderOnPageBreak` is explic
 
 | Field                        | Type                                                                                                          | Description                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `content`                    | `string` \| `paragraph` \| `image` \| `visual` \| `highcharts`                                                | Plain text, with the inline formatting syntax, or one component a cell renders — see [What a cell holds](#what-a-cell-holds)                                                                                                                                                                                                                                  |
+| `content`                    | `string` \| `paragraph` \| `image` \| `visual` \| `highcharts` \| `(string \| paragraph)[]`                   | Plain text, with the inline formatting syntax, or one component a cell renders, or an array of strings and paragraphs, one paragraph each — see [What a cell holds](#what-a-cell-holds)                                                                                                                                                                       |
 | `color`                      | `string`                                                                                                      | Text color. `#`-prefixed hex, a theme color name, or `"auto"`                                                                                                                                                                                                                                                                                                 |
 | `backgroundColor`            | `string`                                                                                                      | Cell fill. Same values as `color`, plus `"transparent"` to leave the cell unshaded                                                                                                                                                                                                                                                                            |
 | `horizontalAlignment`        | `'left'` \| `'center'` \| `'right'` \| `'justify'`                                                            |                                                                                                                                                                                                                                                                                                                                                               |
@@ -437,6 +437,23 @@ The header row emits `<w:tblHeader/>` unless `repeatHeaderOnPageBreak` is explic
 ### What a cell holds
 
 A cell renders one paragraph. A string — with the inline formatting syntax — or a `paragraph` gives it its text, styled by the cell's `font`, `color` and alignment, with a `paragraph`'s own `font` and `revision` layered on top. An `image` or a `visual` sits in that paragraph as a drawing, and a `highcharts` chart as the image it renders to.
+
+A cell of several paragraphs holds an array, one item per paragraph: a string, or a `paragraph`. Every paragraph takes the cell's `spacing`, alignment and `font.lineSpacing`; a `paragraph` item may state its own `spacing`, `alignment` and `font.lineSpacing` instead. A `comment` on the cell covers its first paragraph, and a cell `revision` cannot be stated on several. An array holds only strings and paragraphs: an `image` or any other component among its items is refused with `unsupported_cell_content` at the item.
+
+```json
+{
+  "content": [
+    "Key message",
+    {
+      "name": "paragraph",
+      "props": {
+        "text": "The figure that matters.",
+        "spacing": { "before": 4 }
+      }
+    }
+  ]
+}
+```
 
 Nothing else has a cell form. A `statistic`, `heading`, `list`, `table`, `toc`, `divider`, `columns`, `text-box`, `chart`, `group` or `block` in a cell is refused by validation with `unsupported_cell_content` (`E_UNSUPPORTED_CELL_CONTENT` from `jto_validate`), at the cell's `content`, and the message names what a cell takes. For headline figures side by side, use a [`columns`](#columns) with one `statistic` per column; for a heading or list inside a bordered box, a [`text-box`](#text-box).
 

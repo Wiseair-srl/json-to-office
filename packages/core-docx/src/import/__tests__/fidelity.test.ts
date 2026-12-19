@@ -474,3 +474,64 @@ describe('an empty paragraph that draws a bottom border', () => {
     expect(flow(imported)[1].props.text).toBe('');
   });
 });
+
+describe('a table cell of several paragraphs', () => {
+  it('comes back as one item per paragraph, and generates as many', async () => {
+    const source = await generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [
+        {
+          name: 'section',
+          children: [
+            {
+              name: 'table',
+              props: {
+                columns: [
+                  {
+                    cells: [
+                      {
+                        content: [
+                          'Label',
+                          {
+                            name: 'paragraph',
+                            props: { text: 'Body', spacing: { before: 4 } },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+    const imported = await importDocx(source);
+    const table = flow(imported).find((n) => n.name === 'table')!;
+    const content = table.props.columns[0].cells[0].content;
+    expect(Array.isArray(content)).toBe(true);
+    expect(content).toHaveLength(2);
+    expect(JSON.stringify(content[0])).toContain('Label');
+    expect(content[1]).toMatchObject({
+      name: 'paragraph',
+      props: { spacing: { before: 4 } },
+    });
+    expect(
+      imported.report.findings.filter(
+        (f) => f.construct === 'table-cell-blocks'
+      )
+    ).toEqual([]);
+    const again = new AdmZip(
+      await generateBufferFromJson(
+        imported.document as never,
+        {
+          customThemes: { [imported.theme.name]: imported.theme },
+        } as never
+      )
+    ).readAsText('word/document.xml');
+    const tc = /<w:tc>.*?<\/w:tc>/s.exec(again)![0];
+    expect(tc.match(/<w:p>/g)).toHaveLength(2);
+  });
+});

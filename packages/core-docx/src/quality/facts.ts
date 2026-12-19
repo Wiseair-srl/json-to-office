@@ -627,6 +627,10 @@ const DOCX_ALIGNMENTS = new Set(['left', 'center', 'right', 'justify']);
 
 /** The text a resolved cell shows; a component cell is content, not a number. */
 function resolvedCellText(content: unknown): string {
+  if (Array.isArray(content)) {
+    // A cell of several paragraphs reads as its lines.
+    return content.map(resolvedCellText).join('\n');
+  }
   return typeof content === 'string' ? content : '[component]';
 }
 
@@ -1212,9 +1216,22 @@ function tableTextSizeFacts(
     pointer: string,
     role: string
   ): void => {
-    const content = asRecord(holder)?.content;
-    if (asRecord(content) === undefined) return;
-    walkActive(content, `${pointer}/content`, page, (node, nodePath) => {
+    const held = asRecord(holder)?.content;
+    // A cell of several paragraphs: each component item, where it stands.
+    const contents: Array<[unknown, string]> = Array.isArray(held)
+      ? held.map((item, index) => [item, `${pointer}/content/${index}`])
+      : [[held, `${pointer}/content`]];
+    for (const [content, at] of contents) {
+      if (asRecord(content) === undefined) continue;
+      visitCellComponent(content, at, role);
+    }
+  };
+  const visitCellComponent = (
+    content: unknown,
+    at: string,
+    role: string
+  ): void => {
+    walkActive(content, at, page, (node, nodePath) => {
       if (node.name !== 'paragraph' && node.name !== 'heading') return;
       const nodeProps = asRecord(node.props) ?? {};
       if (typeof nodeProps.text !== 'string' || nodeProps.text.trim() === '')

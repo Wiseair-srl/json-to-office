@@ -2130,10 +2130,13 @@ export class Decompiler {
     }
     // Trailing empty paragraphs are how Word ends a cell, not content.
     while (texts.length > 1 && !texts[texts.length - 1]) texts.pop();
-    if (texts.filter(Boolean).length > 1) {
-      this.lose('table-cell-blocks', pointer);
+    // Several paragraphs stay several: the cell holds one item each, unless a
+    // picture sits beside them, which a cell of several paragraphs cannot.
+    const several = texts.filter(Boolean).length > 1;
+    if (several && image) this.lose('table-cell-blocks', pointer);
+    if (several) {
       // A revision is written for one paragraph and generated instead of
-      // the text: kept on joined paragraphs it would hide all but the first.
+      // the text: kept on several paragraphs it would hide all but the first.
       if (revision) {
         this.lose('tracked-change', pointer, 'in a cell of several paragraphs');
         revision = undefined;
@@ -2229,8 +2232,63 @@ export class Decompiler {
     if (first && before !== (themed?.before ?? 0)) spacing.before = before;
     if (first && after !== (themed?.after ?? 0)) spacing.after = after;
 
+    // A cell of several paragraphs: every paragraph takes the cell's spacing
+    // and alignment, so the cell states the first one's, and a paragraph
+    // that differs says so itself.
+    const severalItems = several && !image;
+    if (severalItems) {
+      const own = formattingOf(paragraphs[0]).spacing;
+      for (const [side, twips] of [
+        ['before', own?.beforeTwips],
+        ['after', own?.afterTwips],
+      ] as const) {
+        const value = points(twips ?? 0);
+        if (value !== (themed?.[side] ?? 0)) spacing[side] = value;
+        else delete spacing[side];
+      }
+    }
+    const items: Array<string | ImportedNode> | undefined = severalItems
+      ? texts.map((itemText, index) => {
+          const own = formattingOf(paragraphs[index]);
+          const cellBefore = spacing.before ?? themed?.before ?? 0;
+          const cellAfter = spacing.after ?? themed?.after ?? 0;
+          const ownBefore = points(own.spacing?.beforeTwips ?? 0);
+          const ownAfter = points(own.spacing?.afterTwips ?? 0);
+          const alignment = alignmentProp(own.alignment);
+          const props: Record<string, any> = {};
+          if (ownBefore !== cellBefore || ownAfter !== cellAfter) {
+            props.spacing = { before: ownBefore, after: ownAfter };
+          }
+          if (alignment !== alignmentProp(truth.alignment)) {
+            props.alignment = alignment;
+          }
+          // The cell's line spacing is the tallest of its paragraphs'; one
+          // set tighter keeps its own.
+          const ownLine = lineSpacingProp(own.spacing);
+          if (
+            ownLine &&
+            JSON.stringify(ownLine) !== JSON.stringify(font.lineSpacing)
+          ) {
+            props.font = { lineSpacing: ownLine };
+          }
+          return Object.keys(props).length > 0
+            ? { name: 'paragraph', props: { text: itemText, ...props } }
+            : itemText;
+        })
+      : undefined;
+
     if (text && image) this.lose('inline-object', pointer);
-    if (text || !image) {
+    if (items) {
+      items.forEach((item, index) =>
+        this.origins.push({
+          pointer,
+          textPointer: `${pointer}/content/${index}${
+            typeof item === 'string' ? '' : '/props/text'
+          }`,
+          irIds: [irIds[index]],
+        })
+      );
+    } else if (text || !image) {
       this.origins.push({
         pointer,
         textPointer: `${pointer}/content`,
@@ -2238,7 +2296,7 @@ export class Decompiler {
       });
     }
     return {
-      content: text || !image ? text : image,
+      content: items ?? (text || !image ? text : image),
       ...(revision ? { revision } : {}),
       color: shared.props.font?.color ?? '#000000',
       backgroundColor: cell?.shading

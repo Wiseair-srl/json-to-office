@@ -45,7 +45,11 @@ import { pointsToTwips } from '../styles/utils/styleHelpers';
  * Authoring shapes
  * ------------------------------------------------------------------ */
 
-export type TableCellContent = string | ComponentDefinition;
+/** One paragraph of a cell: text, or a component. */
+export type TableCellItem = string | ComponentDefinition;
+
+/** What a cell holds: one item, or several paragraphs, one per item. */
+export type TableCellContent = TableCellItem | TableCellItem[];
 
 export type TableFontConfig = {
   family?: string;
@@ -164,7 +168,10 @@ export interface ResolvedBorder {
 }
 
 export interface ResolvedCell<TComment, TRevision> {
-  content?: TableCellContent;
+  /** What the cell holds, when it is one item. */
+  content?: TableCellItem;
+  /** What the cell holds, when it is several paragraphs: one per item. */
+  items?: TableCellItem[];
   comment?: TComment;
   revision?: TRevision;
   /** Text colour: hex, `auto`, or undefined to inherit the table style. */
@@ -395,6 +402,13 @@ function mergeSpacing(
     ...(before !== undefined ? { before } : {}),
     ...(after !== undefined ? { after } : {}),
   };
+}
+
+/** A cell's content as the resolved cell holds it: one item, or items. */
+function contentOf(
+  content: TableCellContent
+): { content: TableCellItem } | { items: TableCellItem[] } {
+  return Array.isArray(content) ? { items: content } : { content };
 }
 
 /**
@@ -916,7 +930,7 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
       };
       return {
         ...(column.header?.content !== undefined
-          ? { content: column.header.content }
+          ? contentOf(column.header.content)
           : {}),
         ...(column.header?.comment !== undefined
           ? { comment: column.header.comment }
@@ -1003,7 +1017,7 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
           };
         }
         return {
-          ...(cell.content !== undefined ? { content: cell.content } : {}),
+          ...(cell.content !== undefined ? contentOf(cell.content) : {}),
           ...(cell.comment !== undefined ? { comment: cell.comment } : {}),
           ...(cell.revision !== undefined ? { revision: cell.revision } : {}),
           color: merged.color,

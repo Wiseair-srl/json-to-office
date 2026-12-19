@@ -29,7 +29,10 @@ const MARKER = Type.Object({}, { $id: '__embedded_component_marker__' });
  */
 function discoverRegions(schema: TSchema): DiscoveredRegion[] {
   const found: DiscoveredRegion[] = [];
-  const seen = new Set<TSchema>();
+  // Only the nodes above this one: a schema shared by two props (a header
+  // cell's and a body cell's content) is walked under each, and only a
+  // recursive one is cut short.
+  const ancestors = new Set<TSchema>();
 
   const visit = (node: TSchema, path: readonly string[]): void => {
     if (!node || typeof node !== 'object') return;
@@ -37,9 +40,16 @@ function discoverRegions(schema: TSchema): DiscoveredRegion[] {
       found.push({ path, arity: 'component' });
       return;
     }
-    if (seen.has(node)) return;
-    seen.add(node);
+    if (ancestors.has(node)) return;
+    ancestors.add(node);
+    try {
+      walk(node, path);
+    } finally {
+      ancestors.delete(node);
+    }
+  };
 
+  const walk = (node: TSchema, path: readonly string[]): void => {
     const union = (node as { anyOf?: TSchema[] }).anyOf;
     if (Array.isArray(union)) {
       for (const branch of union) visit(branch, path);
