@@ -2984,7 +2984,9 @@ type ListItem =
  * the next one.
  */
 function itemSpacing(
-  spacing: { before?: number; after?: number; item?: number } | undefined,
+  spacing:
+    | { before?: number; after?: number; item?: number; itemBefore?: number }
+    | undefined,
   index: number,
   count: number,
   /** The body style's space-before, in points. */
@@ -2998,6 +3000,11 @@ function itemSpacing(
   const out: DocxIrSpacing = {};
   if (index === 0 && spacing?.before !== undefined) {
     out.beforeTwips = pointsToTwips(spacing.before);
+  } else if (index > 0 && spacing?.itemBefore !== undefined) {
+    // Each item states its own space before, as Word writes one: a reader
+    // that keeps the larger of two neighbouring spaces and one that adds
+    // them both lay the list out as the author's Word did.
+    out.beforeTwips = pointsToTwips(spacing.itemBefore);
   } else if (index > 0 && spacing?.item !== undefined && bodyBefore !== 0) {
     // `item` is the whole gap between two items: the body style's own
     // space-before is not added on top of it.

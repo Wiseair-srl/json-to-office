@@ -76,7 +76,15 @@ export const ListSpacingSchema = Type.Object(
     item: Type.Optional(
       Type.Number({
         minimum: 0,
-        description: 'Spacing between list items in points',
+        description:
+          'Spacing between list items in points. With `itemBefore`, the space after each item but the last',
+      })
+    ),
+    itemBefore: Type.Optional(
+      Type.Number({
+        minimum: 0,
+        description:
+          "Space before each item but the first, in points, as Word writes a list whose items each carry space before and after; `item` is then each item's space after. Without it, `item` is the whole gap",
       })
     ),
   },
