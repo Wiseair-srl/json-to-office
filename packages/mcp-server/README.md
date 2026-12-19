@@ -385,6 +385,7 @@ The cores name their generation warnings in a dialect of their own too — bare 
 | `E_IMPORT_EXTENSION`               | The file to import does not end in `.docx`.                                                                 |
 | `E_IMPORT_UNREADABLE`              | The file to import cannot be read, or `base64` does not decode.                                             |
 | `E_IMPORT_THEME_NAME`              | `themeName` is not a name a theme file can carry.                                                           |
+| `E_IMPORT_THEME_NOT_RESTORED`      | A refused import had replaced a named theme and could not put it back; reported beside the refusal.         |
 | `E_IMPORT_TOO_LARGE`               | The file is over the import cap, or one of the importer's own size limits.                                  |
 | `E_IMPORT_NOT_DOCX`                | The bytes are not a Word package.                                                                           |
 | `E_IMPORT_MACRO_ENABLED`           | The package carries macros.                                                                                 |

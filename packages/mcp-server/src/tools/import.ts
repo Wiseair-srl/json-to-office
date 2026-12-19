@@ -43,7 +43,9 @@ import {
 } from '../lib/diagnostic-budget.js';
 import {
   ERROR_CODES,
+  diagnostic,
   failure,
+  failureFrom,
   guarded,
   toolResult,
   type Diagnostic,
@@ -56,6 +58,9 @@ import { workspaceSchema } from './workspace.js';
 
 /** A theme name the playground's import route accepts, and so this one too. */
 const THEME_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,79}$/;
+
+/** How much of the file one read asks for. */
+const READ_CHUNK_BYTES = 1024 * 1024;
 
 /** What an import with no file name to go by is called. */
 const FALLBACK_NAME = 'imported';
@@ -138,11 +143,19 @@ async function readPath(
       }
     );
 
-  let size: number;
+  const oversized = (bytes: number): Failure =>
+    tooLarge(
+      bytes,
+      maxBytes,
+      `Reduce the file, or raise the cap with ${MAX_IMPORT_BYTES_ENV} on the server.`
+    );
+
+  // One handle for the size and the bytes, and a read that stops one byte
+  // past the cap: a file that grows between the two is refused at the cap
+  // rather than read to wherever it has got to.
+  let handle: Awaited<ReturnType<typeof fs.open>>;
   try {
-    const stat = await fs.stat(resolved);
-    if (!stat.isFile()) return unreadable('it is not a file');
-    size = stat.size;
+    handle = await fs.open(resolved, 'r');
   } catch (error) {
     return unreadable(
       (error as NodeJS.ErrnoException).code === 'ENOENT'
@@ -150,21 +163,32 @@ async function readPath(
         : (error as Error).message
     );
   }
-  if (size > maxBytes) {
-    return tooLarge(
-      size,
-      maxBytes,
-      `Reduce the file, or raise the cap with ${MAX_IMPORT_BYTES_ENV} on the server.`
-    );
-  }
   try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return unreadable('it is not a file');
+    if (stat.size > maxBytes) return oversized(stat.size);
+
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const chunk = Buffer.allocUnsafe(
+        Math.min(READ_CHUNK_BYTES, maxBytes + 1 - total)
+      );
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) break;
+      chunks.push(chunk.subarray(0, bytesRead));
+      total += bytesRead;
+      if (total > maxBytes) return oversized(total);
+    }
     return {
       ok: true,
-      bytes: new Uint8Array(await fs.readFile(resolved)),
+      bytes: new Uint8Array(Buffer.concat(chunks, total)),
       fileName: path.basename(resolved),
     };
   } catch (error) {
     return unreadable((error as Error).message);
+  } finally {
+    await handle.close().catch(() => undefined);
   }
 }
 
@@ -340,7 +364,8 @@ interface Staging {
   /** The media directory this import created, relative to the output root. */
   mediaDirName?: string;
   mediaDir?: string;
-  rollback(): Promise<void>;
+  /** Take the files back; answers with what could not be put right. */
+  rollback(): Promise<Diagnostic[]>;
 }
 
 const errorCode = (error: unknown): string | undefined =>
@@ -357,20 +382,57 @@ const isExisting = (error: unknown): boolean => errorCode(error) === 'EEXIST';
  * short and an agent rarely starts two, so they simply take turns: from the
  * first file touched to the workspace opened or the files taken back.
  */
-const importQueues = new WeakMap<object, Promise<unknown>>();
+const importQueues = new Map<string, Promise<unknown>>();
 
-function inTurn<T>(root: object, run: () => Promise<T>): Promise<T> {
-  const turn = (importQueues.get(root) ?? Promise.resolve()).then(run, run);
-  importQueues.set(
-    root,
-    turn.catch(() => undefined)
-  );
+/**
+ * Keyed by the directory, not by the `OutputRoot` that names it: two servers
+ * in one process may each hold their own root for the same place, and it is
+ * the place they would collide in. Separate processes sharing a directory are
+ * not covered; the exclusive claims still are.
+ */
+async function inTurn<T>(
+  outputRoot: ToolDeps['outputRoot'],
+  run: () => Promise<T>
+): Promise<T> {
+  const key = await outputRoot.ensure();
+  const turn = (importQueues.get(key) ?? Promise.resolve()).then(run, run);
+  const settled = turn.catch(() => undefined);
+  importQueues.set(key, settled);
+  void settled.then(() => {
+    // The last import through leaves no entry behind for its directory.
+    if (importQueues.get(key) === settled) importQueues.delete(key);
+  });
   return turn;
 }
 
 /** `base`, then `base-2`, `base-3`, … cut so the suffix always fits. */
 const numbered = (base: string, n: number): string =>
   n === 1 ? base : `${base.slice(0, 72)}-${n}`;
+
+/**
+ * A replaced theme that could not be put back.
+ *
+ * Said out loud, beside the refusal that caused the rollback: an earlier
+ * workspace renders with this file, and it may now hold another document's
+ * theme with nothing else in the answer to show for it.
+ */
+function notRestored(staging: Staging, cause: unknown): Diagnostic {
+  const reason =
+    cause instanceof Error
+      ? cause.message
+      : (cause as Failure | undefined)?.diagnostics[0]?.message;
+  return diagnostic(
+    ERROR_CODES.IMPORT_THEME_NOT_RESTORED,
+    `The theme "${staging.themeName}" was replaced by this import and could not be put back${
+      reason ? `: ${reason}` : '.'
+    }`,
+    {
+      suggestion:
+        'The file may now hold the theme of the document that was refused. Import the earlier document again under this `themeName` to restore it, and use another `themeName` for this one.',
+      context: { themeName: staging.themeName, path: staging.themePath },
+    }
+  );
+}
 
 /**
  * Settle the theme's name and claim its file.
@@ -399,11 +461,11 @@ async function stageTheme(
       }
       // A caller-named theme this import never got as far as writing is left
       // exactly as it is: whatever is there now, this import did not put it.
-      if (!staging.themeClaimed && !staging.themeWritten) return;
+      if (!staging.themeClaimed && !staging.themeWritten) return [];
       const { previousTheme } = staging;
       if (previousTheme === undefined) {
         await fs.rm(staging.themePath, { force: true }).catch(() => undefined);
-        return;
+        return [];
       }
       // Put back through the same guarded write every artifact takes, so a
       // link planted at the path since is refused rather than followed.
@@ -415,9 +477,11 @@ async function stageTheme(
         });
         if (restored.ok && restored.artifact.mode === 'path') {
           await fs.chmod(restored.artifact.path, previousTheme.mode);
+          return [];
         }
-      } catch {
-        /* best effort: the refusal being reported is the one that matters */
+        return [notRestored(staging, restored.ok ? undefined : restored)];
+      } catch (error) {
+        return [notRestored(staging, error)];
       }
     },
   };
@@ -792,8 +856,13 @@ export function register(server: McpServer, deps: ToolDeps): void {
             const refused = async <T extends Failure>(
               result: T
             ): Promise<T> => {
-              await staging.rollback();
-              return result;
+              const unrestored = await staging.rollback();
+              return unrestored.length === 0
+                ? result
+                : {
+                    ...result,
+                    diagnostics: [...result.diagnostics, ...unrestored],
+                  };
             };
             let imported: DocxImportResult;
             let images: ImageStats;
@@ -867,8 +936,15 @@ export function register(server: McpServer, deps: ToolDeps): void {
               if (!opened.ok) return await refused(opened);
               created = opened;
             } catch (error) {
-              await staging.rollback();
-              throw error;
+              const unrestored = await staging.rollback();
+              if (unrestored.length === 0) throw error;
+              return failureFrom([
+                diagnostic(
+                  ERROR_CODES.INTERNAL,
+                  error instanceof Error ? error.message : String(error)
+                ),
+                ...unrestored,
+              ]);
             }
 
             const diagnostics: Diagnostic[] = [...(created.warnings ?? [])];

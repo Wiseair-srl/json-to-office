@@ -181,6 +181,8 @@ export const ERROR_CODES = {
   IMPORT_EXTENSION: 'E_IMPORT_EXTENSION',
   /** `themeName` is not a name a theme file can carry. */
   IMPORT_THEME_NAME: 'E_IMPORT_THEME_NAME',
+  /** A refused import had replaced a theme and could not put it back. */
+  IMPORT_THEME_NOT_RESTORED: 'E_IMPORT_THEME_NOT_RESTORED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
