@@ -233,17 +233,18 @@ describe('whether a directory ignores case', () => {
     };
     expect(caseInsensitiveDir('/drop', fs)).toBe(true);
     expect(created).toHaveLength(1);
-    expect(created[0].startsWith('/drop/.jto-case-probe-')).toBe(true);
+    expect(created[0].startsWith(join('/drop', '.jto-case-probe-'))).toBe(true);
     expect(removed).toEqual(created);
   });
 
   it('follows the rules inside a mount point, not its parent', () => {
     // A case-insensitive volume mounted at /mnt/vol under a case-sensitive
     // root: only lookups inside /mnt/vol may decide.
+    // Paths as the check builds them, with this platform's separator.
     const inode: Record<string, number> = {
-      '/mnt/vol': 1,
-      '/mnt/vol/Report.json': 2,
-      '/mnt/vol/rEPORT.JSON': 2,
+      [join('/mnt/vol')]: 1,
+      [join('/mnt/vol', 'Report.json')]: 2,
+      [join('/mnt/vol', 'rEPORT.JSON')]: 2,
     };
     const asked: string[] = [];
     const fs: CaseProbeFs = {
@@ -259,7 +260,7 @@ describe('whether a directory ignores case', () => {
       remove: () => {},
     };
     expect(caseInsensitiveDir('/mnt/vol', fs)).toBe(true);
-    expect(asked.every((p) => p.startsWith('/mnt/vol/'))).toBe(true);
+    expect(asked.every((p) => p.startsWith(join('/mnt/vol', '/')))).toBe(true);
   });
 
   it('counts a directory holding two names differing only in case as case-sensitive', () => {
