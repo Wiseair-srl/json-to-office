@@ -876,7 +876,7 @@ export class Decompiler {
         const marker = this.noteMarkers.get(key)!;
         (kind === 'footnote' ? result.footnotes : result.endnotes).push({
           id: marker,
-          text: this.noteText(note.children),
+          text: this.noteText(note.children, options.where),
         });
         return marker;
       },
@@ -903,13 +903,16 @@ export class Decompiler {
   }
 
   /** A note's body as plain inline text: a note is authored as one string. */
-  private noteText(blocks: readonly DocxIrBlock[]): string {
+  private noteText(blocks: readonly DocxIrBlock[], where: string): string {
     const lines: string[] = [];
     const visit = (list: readonly DocxIrBlock[]): void => {
       for (const block of list) {
         if (block.kind === 'paragraph') {
           lines.push(escapeInline(plainText(block.children).trim()));
         } else if (block.kind === 'table') {
+          // A note's body is read as text: a table in it keeps its words,
+          // cell by cell, and loses its grid.
+          this.lose('nested-table', where, 'a table inside a note');
           for (const row of block.rows)
             for (const cell of row.cells) visit(cell.children);
         }
