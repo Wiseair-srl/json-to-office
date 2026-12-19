@@ -20,17 +20,17 @@ import {
 /**
  * Raw bytes ceiling per uploaded file. The server hard-rejects anything over
  * 5 MB (MAX_DATA_FONT_BYTES in shared/fonts/sources/data-loader.ts); 2 MB
- * keeps base64 inflation (~1.33x) survivable inside the 16 MB
+ * keeps base64 inflation (~1.33x) survivable inside the 32 MB
  * /preview/libreoffice-from-json body cap.
  */
 export const MAX_UPLOAD_FONT_BYTES = 2 * 1024 * 1024;
 
 /**
- * Whole-document ceiling, checked after the registry write. 16 MB is the
- * binding server limit; 12 MB leaves room for customThemes and the request
- * envelope.
+ * Whole-document ceiling, checked after the registry write. 32 MB is the
+ * binding server limit (MAX_REQUEST_BODY_SIZE); 28 MB leaves room for
+ * customThemes and the request envelope.
  */
-export const MAX_DOCUMENT_JSON_BYTES = 12 * 1024 * 1024;
+export const MAX_DOCUMENT_JSON_BYTES = 28 * 1024 * 1024;
 
 export type UploadFormat = 'ttf' | 'otf' | 'woff' | 'woff2' | 'unknown';
 

@@ -9,8 +9,11 @@
 
 import { API_ENDPOINTS } from '../config/api';
 
-/** Largest file the dialog sends; the server enforces its own cap too. */
-export const MAX_DOCX_IMPORT_BYTES = 10 * 1024 * 1024;
+/**
+ * Largest file the dialog sends, matching the server's default
+ * MAX_IMPORT_FILE_SIZE; the server enforces its own cap too.
+ */
+export const MAX_DOCX_IMPORT_BYTES = 25 * 1024 * 1024;
 
 export type ImportOutcome = 'approximate' | 'rasterize' | 'drop';
 

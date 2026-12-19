@@ -111,6 +111,13 @@ function parseEnv(env: NodeJS.ProcessEnv) {
     ),
     TRUST_PROXY_HEADERS: env.TRUST_PROXY_HEADERS === 'true',
     MAX_FILE_SIZE: positiveInteger(env.MAX_FILE_SIZE, 10 * 1024 * 1024),
+    // A Word file is mostly its pictures; a report full of photographs is
+    // routinely past 10 MB. Kept under MAX_REQUEST_BODY_SIZE, which caps the
+    // multipart request around it.
+    MAX_IMPORT_FILE_SIZE: positiveInteger(
+      env.MAX_IMPORT_FILE_SIZE,
+      25 * 1024 * 1024
+    ),
     MAX_REQUEST_BODY_SIZE: positiveInteger(
       env.MAX_REQUEST_BODY_SIZE,
       32 * 1024 * 1024
@@ -171,6 +178,7 @@ export const config = {
     maxBodySize: parsedEnv.MAX_REQUEST_BODY_SIZE,
     maxConcurrent: parsedEnv.MAX_CONCURRENT_REQUESTS,
     maxFileSize: parsedEnv.MAX_FILE_SIZE,
+    maxImportFileSize: parsedEnv.MAX_IMPORT_FILE_SIZE,
   },
 
   outboundSources: {
