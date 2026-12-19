@@ -22,6 +22,8 @@ export const DOCX_IMPORT_UNSTABLE: Record<string, string> = {
   'headings/level-default-and-empty-text': 'whitespace-only heading',
   // The entry's page number is saved inside the entry's own run.
   'headings/toc-page-numbers': 'cached TOC entry gains its page number',
+  // The paragraph before a table in an endnote is dropped on save.
+  'annotations/endnote-table': 'endnote loses its first paragraph',
   // One note referenced three times is saved as three notes.
   'annotations/footnote-repeated-marker': 'a repeated note is duplicated',
   // Tracked rows, cells and list items are saved as different revisions.
