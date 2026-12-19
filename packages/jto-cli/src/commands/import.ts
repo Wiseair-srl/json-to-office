@@ -449,6 +449,19 @@ ${chalk.gray('Examples:')}
     );
 }
 
+/**
+ * The `--min-score` gate: a number from 0 to 1, or none when not given. A
+ * blank value is refused rather than read as 0, which would pass any score.
+ */
+export function parseMinScore(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const minimum = value.trim() === '' ? NaN : Number(value);
+  if (!(minimum >= 0 && minimum <= 1)) {
+    throw new Error(`Invalid --min-score: "${value}" (expected 0 to 1)`);
+  }
+  return minimum;
+}
+
 interface CompareOptions {
   dpi?: string;
   diffDir?: string;
@@ -479,8 +492,7 @@ export function createCompareCommand(): Command {
     )
     .action(async (a: string, b: string, options: CompareOptions) => {
       const format = options.format === 'json' ? 'json' : 'pretty';
-      const minimum =
-        options.minScore !== undefined ? Number(options.minScore) : undefined;
+      let minimum: number | undefined;
       await run(
         format,
         'Rendering both documents...',
@@ -491,11 +503,7 @@ export function createCompareCommand(): Command {
               `Invalid --dpi: "${options.dpi}" (expected 24 to 600)`
             );
           }
-          if (minimum !== undefined && !(minimum >= 0 && minimum <= 1)) {
-            throw new Error(
-              `Invalid --min-score: "${options.minScore}" (expected 0 to 1)`
-            );
-          }
+          minimum = parseMinScore(options.minScore);
           const first = readBytes('First document', resolve(process.cwd(), a));
           const second = readBytes(
             'Second document',

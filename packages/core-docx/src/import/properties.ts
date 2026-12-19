@@ -181,12 +181,16 @@ export function readRunProperties(
   assign(out, 'strike', toggle(child(rPr, 'w:strike')));
   assign(out, 'doubleStrike', toggle(child(rPr, 'w:dstrike')));
 
+  // Any explicit alignment states both flags, so it overrides an inherited
+  // opposite one; absent leaves both to inheritance.
   const vertical = val(child(rPr, 'w:vertAlign'));
-  if (vertical === 'superscript') out.superScript = true;
-  else if (vertical === 'subscript') out.subScript = true;
-  else if (vertical === 'baseline') {
-    out.superScript = false;
-    out.subScript = false;
+  if (
+    vertical === 'superscript' ||
+    vertical === 'subscript' ||
+    vertical === 'baseline'
+  ) {
+    out.superScript = vertical === 'superscript';
+    out.subScript = vertical === 'subscript';
   }
   assign(out, 'smallCaps', toggle(child(rPr, 'w:smallCaps')));
   assign(out, 'allCaps', toggle(child(rPr, 'w:caps')));
@@ -251,6 +255,13 @@ const TAB_LEADERS: Record<string, NonNullable<DocxIrTabStop['leader']>> = {
   middleDot: 'middleDot',
 };
 
+/** A table's own entry for `key`: never one inherited from `Object`. */
+function lookup<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(table, key)
+    ? table[key]
+    : undefined;
+}
+
 export function readIndent(
   element: XmlElement | undefined
 ): DocxIrIndent | undefined {
@@ -288,10 +299,22 @@ function readSpacing(
 
 function readFrame(element: XmlElement | undefined): DocxIrFrame | undefined {
   if (!element) return undefined;
-  // A drop cap is a frame too, but it has no size of its own to carry.
+  // A drop cap is a frame too, but it has no size or place of its own to
+  // carry. Any other frame is kept when it says where or how big it is, even
+  // by alignment alone.
+  const dropCap = element.attrs['w:dropCap'];
+  if (dropCap === 'drop' || dropCap === 'margin') return undefined;
   const width = int(element, 'w:w');
   const height = int(element, 'w:h');
-  if (width === undefined && height === undefined && !element.attrs['w:x']) {
+  const placed = [
+    'w:x',
+    'w:y',
+    'w:xAlign',
+    'w:yAlign',
+    'w:hAnchor',
+    'w:vAnchor',
+  ].some((name) => element.attrs[name]);
+  if (width === undefined && height === undefined && !placed) {
     return undefined;
   }
   const frame: DocxIrFrame = {
@@ -335,7 +358,11 @@ export function readParagraphProperties(
   const out: DocxIrParagraphFormatting = {};
 
   const alignment = val(child(pPr, 'w:jc'));
-  if (alignment && ALIGNMENTS[alignment]) out.alignment = ALIGNMENTS[alignment];
+  assign(
+    out,
+    'alignment',
+    alignment ? lookup(ALIGNMENTS, alignment) : undefined
+  );
   assign(out, 'spacing', readSpacing(child(pPr, 'w:spacing')));
   assign(out, 'indent', readIndent(child(pPr, 'w:ind')));
 
@@ -344,9 +371,9 @@ export function readParagraphProperties(
     const stops: DocxIrTabStop[] = [];
     for (const tab of elements(tabs, 'w:tab')) {
       const position = int(tab, 'w:pos');
-      const type = TAB_TYPES[val(tab) ?? 'left'];
+      const type = lookup(TAB_TYPES, val(tab) ?? 'left');
       if (position === undefined || !type) continue;
-      const leader = TAB_LEADERS[tab.attrs['w:leader'] ?? ''];
+      const leader = lookup(TAB_LEADERS, tab.attrs['w:leader'] ?? '');
       stops.push({
         positionTwips: position,
         type,

@@ -183,15 +183,19 @@ export class DocxPackage {
       this.entries.set(normalizePath(entry.entryName), entry);
     }
 
-    const types = this.text('[Content_Types].xml');
+    const types = this.xml('[Content_Types].xml');
     if (types === undefined) {
       throw new DocxImportError(
         'E_IMPORT_NOT_DOCX',
         'The archive has no [Content_Types].xml, so it is not an Office package.'
       );
     }
+    // The declared content types, not the manifest's text: a comment that
+    // mentions `macroEnabled` declares nothing.
     const macro =
-      /macroEnabled/i.test(types) ||
+      [...elements(types, 'Default'), ...elements(types, 'Override')].some(
+        (entry) => /macroEnabled/i.test(entry.attrs.ContentType ?? '')
+      ) ||
       [...this.entries.keys()].some((name) => /vbaProject\.bin$/i.test(name));
     if (macro) {
       throw new DocxImportError(
@@ -219,7 +223,15 @@ export class DocxPackage {
     if (!entry) return undefined;
 
     const { limits } = this;
-    const stored = entry.getCompressedData();
+    let stored: Buffer;
+    try {
+      stored = entry.getCompressedData();
+    } catch (error) {
+      throw new DocxImportError(
+        'E_IMPORT_MALFORMED',
+        `The part ${key} cannot be read from the archive: ${(error as Error).message}`
+      );
+    }
     let data: Uint8Array;
     if (entry.header.method === 0) {
       data = stored;

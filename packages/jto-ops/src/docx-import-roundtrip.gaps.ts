@@ -34,9 +34,9 @@ export const DOCX_IMPORT_KNOWN_GAPS: Record<string, number> = {
   'blocks/image-floating-with-caption': 0.8,
   // not reported
   'blocks/key-takeaways-fallback': 0,
-  // paragraph-border:approximate×6,run-formatting:approximate×3,nested-table:approximate×1,table-cell-blocks:approximate×1,table-layout:approximate×1
+  // paragraph-border:drop×6,run-formatting:approximate×3,nested-table:approximate×1,table-cell-blocks:approximate×1,table-layout:approximate×1
   'blocks/report-chrome-consulting': 0.85,
-  // paragraph-border:approximate×5,nested-table:approximate×1,table-layout:approximate×1
+  // paragraph-border:drop×5,nested-table:approximate×1,table-layout:approximate×1
   'blocks/report-chrome-fallback': 0.55,
   // table-cell-blocks:approximate×4,run-formatting:approximate×1
   'blocks/report-data-consulting': 0,

@@ -826,12 +826,16 @@ export async function proposeCorrections(
   options: ProposeCorrectionsOptions = {}
 ): Promise<CorrectionsResult> {
   const { limits, ...generation } = options;
+  // One copy, taken before the first await, is what every read below sees: a
+  // caller changing `source` meanwhile cannot leave the baseline and the
+  // compiled tree describing different documents.
+  const snapshot = structuredClone(source);
   const compiled = await compileDocumentToIr(
-    structuredClone(source) as never,
+    structuredClone(snapshot) as never,
     generation
   );
   const baselineBytes = await generateBufferFromJson(
-    structuredClone(source) as never,
+    structuredClone(snapshot) as never,
     generation as never
   );
   const parsedA = parseDocx(baselineBytes, { limits });
@@ -854,7 +858,7 @@ export async function proposeCorrections(
     parsedA.ir,
     compiled.ir,
     compiled.blockOrigins,
-    source
+    snapshot
   );
 
   const patches: CorrectionPatch[] = [];
@@ -906,7 +910,7 @@ export async function proposeCorrections(
         return;
       }
       const path = `${a.source.nodePath}/${a.source.textPath}`;
-      const authored = getPointer(source, path) as string;
+      const authored = getPointer(snapshot, path) as string;
       const rebased = rebase(authored, a.text, b.text);
       patches.push({
         op: 'replace',
@@ -929,7 +933,10 @@ export async function proposeCorrections(
         return;
       }
       const { nodePath, textPath, component } = a.source;
-      const authored = getPointer(source, `${nodePath}/${textPath}`) as string;
+      const authored = getPointer(
+        snapshot,
+        `${nodePath}/${textPath}`
+      ) as string;
       const item = /^props\/items\/(\d+)/.exec(textPath);
       if (component === 'paragraph' || component === 'heading') {
         patches.push({
