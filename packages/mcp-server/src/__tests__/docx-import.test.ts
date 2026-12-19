@@ -635,6 +635,52 @@ describe('files on disk', () => {
     TIMEOUT_MS
   );
 
+  it.each([
+    { name: 'a named theme it had replaced', themeName: 'house' },
+    { name: 'a derived theme it had claimed', themeName: undefined },
+  ])(
+    'leaves $name alone when something else has written the file since',
+    async ({ themeName }) => {
+      const { createMemoryWorkspaceStore } = await import(
+        '../workspace/store.js'
+      );
+      const store = createMemoryWorkspaceStore({ maxDocumentBytes: 64 });
+      const theirs = '{"name":"written-by-another-tool"}\n';
+      let themeFile = '';
+      const session = await connect({
+        workspaces: () => ({
+          ...store,
+          available: true,
+          // The import has written its theme by now and is about to be
+          // refused: the moment another tool's write would land.
+          create: async (input) => {
+            await fs.writeFile(themeFile, theirs);
+            return store.create(input);
+          },
+        }),
+      });
+      try {
+        const name = themeName ?? 'quarterly-report';
+        themeFile = path.join(session.root, `${name}.docx.theme.json`);
+        if (themeName !== undefined) {
+          await fs.writeFile(themeFile, '{"name":"house","old":true}\n');
+        }
+        const refused = await session.import({
+          path: reportPath,
+          ...(themeName !== undefined && { themeName }),
+        });
+        expect(codes(refused)).toEqual([
+          WORKSPACE_ERROR_CODES.DOCUMENT_TOO_LARGE,
+        ]);
+        // Neither deleted nor overwritten with the theme saved earlier.
+        expect(await fs.readFile(themeFile, 'utf8')).toBe(theirs);
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
   it(
     'says so when a replaced theme could not be put back',
     async () => {
