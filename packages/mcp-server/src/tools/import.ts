@@ -324,21 +324,49 @@ async function externalizeImages(
  * creating it — exclusively, which is the one check another import cannot
  * pass at the same moment — and everything claimed is recorded here before
  * the next step can fail. `rollback` removes what this import created and puts
- * back the one thing it may have replaced: a theme the caller named.
+ * back the one thing it may have replaced: a theme the caller named. It
+ * touches nothing else — a theme file this import neither claimed nor wrote
+ * is somebody else's, however the import ended.
  */
 interface Staging {
   themeName: string;
   themePath: string;
+  /** This import created the theme file, empty, to hold a derived name. */
+  themeClaimed: boolean;
+  /** This import has started writing the theme, so the file is its doing. */
+  themeWritten: boolean;
   /** The theme a caller-given name replaces, as it was before this import. */
-  previousTheme?: Buffer;
+  previousTheme?: { bytes: Buffer; mode: number };
   /** The media directory this import created, relative to the output root. */
   mediaDirName?: string;
   mediaDir?: string;
   rollback(): Promise<void>;
 }
 
-const isExisting = (error: unknown): boolean =>
-  (error as NodeJS.ErrnoException)?.code === 'EEXIST';
+const errorCode = (error: unknown): string | undefined =>
+  (error as NodeJS.ErrnoException | undefined)?.code;
+
+const isExisting = (error: unknown): boolean => errorCode(error) === 'EEXIST';
+
+/**
+ * One import at a time per output root.
+ *
+ * Claiming names exclusively keeps two imports apart, but a theme the caller
+ * named is replaced rather than claimed, and a replacement that overlaps
+ * another import's write of the same file has no good ending. Imports are
+ * short and an agent rarely starts two, so they simply take turns: from the
+ * first file touched to the workspace opened or the files taken back.
+ */
+const importQueues = new WeakMap<object, Promise<unknown>>();
+
+function inTurn<T>(root: object, run: () => Promise<T>): Promise<T> {
+  const turn = (importQueues.get(root) ?? Promise.resolve()).then(run, run);
+  importQueues.set(
+    root,
+    turn.catch(() => undefined)
+  );
+  return turn;
+}
 
 /** `base`, then `base-2`, `base-3`, … cut so the suffix always fits. */
 const numbered = (base: string, n: number): string =>
@@ -361,18 +389,36 @@ async function stageTheme(
   const staging: Staging = {
     themeName: '',
     themePath: '',
+    themeClaimed: false,
+    themeWritten: false,
     async rollback() {
       if (staging.mediaDir !== undefined) {
         await fs
           .rm(staging.mediaDir, { recursive: true, force: true })
           .catch(() => undefined);
       }
-      if (staging.themePath === '') return;
-      await (
-        staging.previousTheme === undefined
-          ? fs.rm(staging.themePath, { force: true })
-          : fs.writeFile(staging.themePath, staging.previousTheme)
-      ).catch(() => undefined);
+      // A caller-named theme this import never got as far as writing is left
+      // exactly as it is: whatever is there now, this import did not put it.
+      if (!staging.themeClaimed && !staging.themeWritten) return;
+      const { previousTheme } = staging;
+      if (previousTheme === undefined) {
+        await fs.rm(staging.themePath, { force: true }).catch(() => undefined);
+        return;
+      }
+      // Put back through the same guarded write every artifact takes, so a
+      // link planted at the path since is refused rather than followed.
+      try {
+        const restored = await deliverArtifact(previousTheme.bytes, {
+          filename: themeFileName(staging.themeName),
+          mimeType: 'application/json',
+          outputRoot: deps.outputRoot,
+        });
+        if (restored.ok && restored.artifact.mode === 'path') {
+          await fs.chmod(restored.artifact.path, previousTheme.mode);
+        }
+      } catch {
+        /* best effort: the refusal being reported is the one that matters */
+      }
     },
   };
 
@@ -381,8 +427,28 @@ async function stageTheme(
       themeFileName(args.themeName)
     );
     if (!resolved.ok) return resolved;
-    const previous = await fs.readFile(resolved.path).catch(() => undefined);
-    if (previous !== undefined) staging.previousTheme = previous;
+    // Only "not there" means there is nothing to put back. A theme that
+    // exists and cannot be read cannot be restored either, so it is not
+    // replaced at all.
+    try {
+      const [bytes, stat] = await Promise.all([
+        fs.readFile(resolved.path),
+        fs.stat(resolved.path),
+      ]);
+      staging.previousTheme = { bytes, mode: stat.mode & 0o777 };
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') {
+        return failure(
+          ERROR_CODES.IMPORT_UNREADABLE,
+          `The theme already filed as "${args.themeName}" cannot be read, so it is not replaced: ${(error as Error).message}.`,
+          {
+            suggestion:
+              'Pass another `themeName`, or omit it to derive a free one from the file name.',
+            context: { themeName: args.themeName, path: resolved.path },
+          }
+        );
+      }
+    }
     staging.themeName = args.themeName;
     staging.themePath = resolved.path;
     return { ok: true, staging };
@@ -396,14 +462,24 @@ async function stageTheme(
       themeFileName(candidate)
     );
     if (!resolved.ok) return resolved;
+    let claim: Awaited<ReturnType<typeof fs.open>>;
     try {
-      await (await fs.open(resolved.path, 'wx', 0o600)).close();
+      claim = await fs.open(resolved.path, 'wx', 0o600);
     } catch (error) {
       if (isExisting(error)) continue;
       throw error;
     }
+    // The file exists from here, so it is recorded before anything else can
+    // fail — closing the handle included.
     staging.themeName = candidate;
     staging.themePath = resolved.path;
+    staging.themeClaimed = true;
+    try {
+      await claim.close();
+    } catch (error) {
+      await staging.rollback();
+      throw error;
+    }
     return { ok: true, staging };
   }
 }
@@ -597,7 +673,7 @@ export function register(server: McpServer, deps: ToolDeps): void {
             type: 'string',
             enum: ['files', 'inline'],
             description:
-              '`files` (default) writes each raster image under the output root and names it by absolute path, which keeps the workspace small and its pictures out of jto_workspace_inspect. `inline` keeps every image in the JSON as a data URL: self-contained, and refused with E_DOCUMENT_TOO_LARGE when the result is over the workspace limit.',
+              '`files` (default) writes each raster image under the output root and names it by absolute path, which keeps the workspace small and those pictures out of jto_workspace_inspect; other image types (WebP, SVG) stay inline. `inline` keeps every image in the JSON as a data URL: self-contained, and refused with E_DOCUMENT_TOO_LARGE when the result is over the workspace limit.',
           },
           maxFindings: {
             type: 'integer',
@@ -704,112 +780,124 @@ export function register(server: McpServer, deps: ToolDeps): void {
             );
           }
 
-          const staged = await stageTheme(args, source.fileName, deps);
-          if (!staged.ok) return staged;
-          const { staging } = staged;
-          const { themeName } = staging;
+          return inTurn(deps.outputRoot, async () => {
+            const staged = await stageTheme(args, source.fileName, deps);
+            if (!staged.ok) return staged;
+            const { staging } = staged;
+            const { themeName } = staging;
 
-          // Everything from here has files to answer for. A refusal takes them
-          // back and so does a throw — a full disk part-way through the
-          // pictures is as much a refused import as a document too large.
-          const refused = async <T extends Failure>(result: T): Promise<T> => {
-            await staging.rollback();
-            return result;
-          };
-          let imported: DocxImportResult;
-          let images: ImageStats;
-          let themePath: string;
-          let created: Awaited<ReturnType<typeof store.create>> & { ok: true };
-          try {
+            // Everything from here has files to answer for. A refusal takes them
+            // back and so does a throw — a full disk part-way through the
+            // pictures is as much a refused import as a document too large.
+            const refused = async <T extends Failure>(
+              result: T
+            ): Promise<T> => {
+              await staging.rollback();
+              return result;
+            };
+            let imported: DocxImportResult;
+            let images: ImageStats;
+            let themePath: string;
+            let created: Awaited<ReturnType<typeof store.create>> & {
+              ok: true;
+            };
             try {
-              imported = await importDocx(source.bytes, {
-                themeName,
-                limits: { maxArchiveBytes: deps.maxImportBytes },
+              try {
+                imported = await importDocx(source.bytes, {
+                  themeName,
+                  limits: { maxArchiveBytes: deps.maxImportBytes },
+                });
+              } catch (error) {
+                const refusal = importRefusal(error);
+                if (refusal) return await refused(refusal);
+                throw error;
+              }
+
+              if (args.images === 'inline') {
+                images = {
+                  count: inlineImages(imported.document).length,
+                  files: 0,
+                  bytes: 0,
+                };
+              } else {
+                const unstaged = await stageMediaDir(staging, deps);
+                if (unstaged) return await refused(unstaged);
+                const moved = await externalizeImages(
+                  imported.document,
+                  staging.mediaDirName as string,
+                  deps
+                );
+                if (!moved.ok) return await refused(moved);
+                images = moved.stats;
+                if (images.files === 0 && staging.mediaDir !== undefined) {
+                  // Nothing to keep: a document without pictures leaves no
+                  // empty directory behind.
+                  // It stays recorded unless it is really gone, so a refusal
+                  // further on still takes it back.
+                  const gone = await fs.rmdir(staging.mediaDir).then(
+                    () => true,
+                    (error) => errorCode(error) === 'ENOENT'
+                  );
+                  if (gone) delete staging.mediaDir;
+                }
+              }
+
+              staging.themeWritten = true;
+              const theme = await deliverArtifact(
+                Buffer.from(`${JSON.stringify(imported.theme, null, 2)}\n`),
+                {
+                  filename: themeFileName(themeName),
+                  mimeType: 'application/json',
+                  outputRoot: deps.outputRoot,
+                }
+              );
+              if (!theme.ok) return await refused(theme);
+              if (theme.artifact.mode !== 'path') {
+                return await refused(
+                  failure(ERROR_CODES.INTERNAL, 'The theme was not written.')
+                );
+              }
+              themePath = theme.artifact.path;
+
+              const opened = await store.create({
+                format: 'docx',
+                document: imported.document,
+                title: args.title ?? source.fileName ?? `${FALLBACK_NAME}.docx`,
               });
+              if (!opened.ok) return await refused(opened);
+              created = opened;
             } catch (error) {
-              const refusal = importRefusal(error);
-              if (refusal) return await refused(refusal);
+              await staging.rollback();
               throw error;
             }
 
-            if (args.images === 'inline') {
-              images = {
-                count: inlineImages(imported.document).length,
-                files: 0,
-                bytes: 0,
-              };
-            } else {
-              const unstaged = await stageMediaDir(staging, deps);
-              if (unstaged) return await refused(unstaged);
-              const moved = await externalizeImages(
-                imported.document,
-                staging.mediaDirName as string,
-                deps
-              );
-              if (!moved.ok) return await refused(moved);
-              images = moved.stats;
-              if (images.files === 0 && staging.mediaDir !== undefined) {
-                // Nothing to keep: a document without pictures leaves no
-                // empty directory behind.
-                await fs.rmdir(staging.mediaDir).catch(() => undefined);
-                delete staging.mediaDir;
-              }
-            }
-
-            const theme = await deliverArtifact(
-              Buffer.from(`${JSON.stringify(imported.theme, null, 2)}\n`),
-              {
-                filename: themeFileName(themeName),
-                mimeType: 'application/json',
-                outputRoot: deps.outputRoot,
-              }
-            );
-            if (!theme.ok) return await refused(theme);
-            if (theme.artifact.mode !== 'path') {
-              return await refused(
-                failure(ERROR_CODES.INTERNAL, 'The theme was not written.')
-              );
-            }
-            themePath = theme.artifact.path;
-
-            const opened = await store.create({
-              format: 'docx',
-              document: imported.document,
-              title: args.title ?? source.fileName ?? `${FALLBACK_NAME}.docx`,
-            });
-            if (!opened.ok) return await refused(opened);
-            created = opened;
-          } catch (error) {
-            await staging.rollback();
-            throw error;
-          }
-
-          const diagnostics: Diagnostic[] = [...(created.warnings ?? [])];
-          const { record } = created;
-          return {
-            ok: true,
-            diagnostics,
-            handle: record.handle,
-            revision: record.revision,
-            workspace: record,
-            themeName,
-            themePath,
-            ...(images.dir !== undefined && { imagesDir: images.dir }),
-            report: cappedReport(
-              imported.report,
-              args.maxFindings ?? DEFAULT_MAX_DIAGNOSTICS
-            ),
-            stats: {
-              bytesIn: source.bytes.byteLength,
-              documentBytes: record.bytes,
-              images: images.count,
-              ...(images.files > 0 && {
-                imageFiles: images.files,
-                imageBytes: images.bytes,
-              }),
-            },
-            next: `Pass themePath "${themePath}" to jto_validate, jto_preview and jto_generate with this handle, so the derived theme "${themeName}" resolves. Read report.constructs before editing: it lists what the import approximated, rasterized or dropped.`,
-          };
+            const diagnostics: Diagnostic[] = [...(created.warnings ?? [])];
+            const { record } = created;
+            return {
+              ok: true,
+              diagnostics,
+              handle: record.handle,
+              revision: record.revision,
+              workspace: record,
+              themeName,
+              themePath,
+              ...(images.dir !== undefined && { imagesDir: images.dir }),
+              report: cappedReport(
+                imported.report,
+                args.maxFindings ?? DEFAULT_MAX_DIAGNOSTICS
+              ),
+              stats: {
+                bytesIn: source.bytes.byteLength,
+                documentBytes: record.bytes,
+                images: images.count,
+                ...(images.files > 0 && {
+                  imageFiles: images.files,
+                  imageBytes: images.bytes,
+                }),
+              },
+              next: `Pass themePath "${themePath}" to jto_validate, jto_preview and jto_generate with this handle, so the derived theme "${themeName}" resolves. Read report.constructs before editing: it lists what the import approximated, rasterized or dropped.`,
+            };
+          });
         })
       )
   );

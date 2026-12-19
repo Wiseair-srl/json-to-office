@@ -304,8 +304,13 @@ describe('importing by base64', () => {
 describe('refusals', () => {
   async function refused(args: Record<string, unknown>): Promise<any> {
     const before = await call('jto_workspace_list');
+    const filesBefore = await fs.readdir(outputDir, { recursive: true });
     const out = await call('jto_docx_import', args);
     expect(out.ok).toBe(false);
+    // Nor does it leave anything in the output root.
+    expect(await fs.readdir(outputDir, { recursive: true })).toEqual(
+      filesBefore
+    );
     expect(out.handle).toBeUndefined();
     for (const entry of out.diagnostics) {
       expect(entry.suggestion ?? '', entry.code).not.toBe('');
@@ -564,6 +569,97 @@ describe('files on disk', () => {
           expect((await fs.readdir(session.root)).sort()).toEqual(before);
         }
       } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'leaves a named theme alone when refused before writing it',
+    async () => {
+      const session = await connect();
+      try {
+        const fake = path.join(scratch, 'not-word.docx');
+        await fs.writeFile(fake, 'this is not a zip archive');
+
+        // No theme of that name yet: the refusal must not have made one.
+        const fresh = await session.import({ path: fake, themeName: 'house' });
+        expect(codes(fresh)).toEqual(['E_IMPORT_NOT_DOCX']);
+        expect(await fs.readdir(session.root)).toEqual([]);
+
+        // A theme of that name filed by someone else: still theirs, untouched.
+        const theirs = path.join(session.root, 'house.docx.theme.json');
+        await fs.writeFile(theirs, '{"name":"house","theirs":true}\n');
+        const refused = await session.import({
+          path: fake,
+          themeName: 'house',
+        });
+        expect(codes(refused)).toEqual(['E_IMPORT_NOT_DOCX']);
+        expect(await fs.readFile(theirs, 'utf8')).toBe(
+          '{"name":"house","theirs":true}\n'
+        );
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'restores the mode of a theme it put back',
+    async () => {
+      const { createMemoryWorkspaceStore } = await import(
+        '../workspace/store.js'
+      );
+      const store = createMemoryWorkspaceStore({ maxDocumentBytes: 64 });
+      const session = await connect({ workspaces: () => store });
+      try {
+        const theirs = path.join(session.root, 'house.docx.theme.json');
+        await fs.writeFile(theirs, '{"name":"house"}\n');
+        await fs.chmod(theirs, 0o644);
+
+        const refused = await session.import({
+          path: reportPath,
+          themeName: 'house',
+        });
+        expect(codes(refused)).toEqual([
+          WORKSPACE_ERROR_CODES.DOCUMENT_TOO_LARGE,
+        ]);
+        expect(await fs.readFile(theirs, 'utf8')).toBe('{"name":"house"}\n');
+        expect((await fs.stat(theirs)).mode & 0o777).toBe(0o644);
+        expect(await fs.readdir(session.root)).toEqual([
+          'house.docx.theme.json',
+        ]);
+      } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  // Root reads through any mode, and Windows has no such mode to set.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'does not replace a named theme it cannot read',
+    async () => {
+      const session = await connect();
+      const theirs = path.join(session.root, 'house.docx.theme.json');
+      try {
+        await fs.writeFile(theirs, '{"name":"house"}\n');
+        await fs.chmod(theirs, 0o000);
+
+        const refused = await session.import({
+          path: reportPath,
+          themeName: 'house',
+        });
+        expect(refused.ok).toBe(false);
+        expect(codes(refused)).toEqual([ERROR_CODES.IMPORT_UNREADABLE]);
+        expect(refused.diagnostics[0].suggestion).toContain('themeName');
+        expect(await fs.readdir(session.root)).toEqual([
+          'house.docx.theme.json',
+        ]);
+      } finally {
+        await fs.chmod(theirs, 0o600).catch(() => undefined);
         await session.close();
       }
     },
