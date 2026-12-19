@@ -9,6 +9,7 @@ import type { ValidationError } from '@json-to-office/shared';
 import { STANDARD_COMPONENTS_REGISTRY } from '../../schemas/component-registry';
 import { CustomComponentDefinitionSchema } from '../../schemas/custom-components';
 import { transformValueErrors } from './error-transformer';
+import { ParagraphPropsSchema } from '../../schemas/components/paragraph';
 
 // Map of component names to their props schemas, sourced from the registry.
 // This stays in sync as new standard components are added, so the document
@@ -439,8 +440,30 @@ export function collectUnsupportedCellContent(
               // A cell of several paragraphs holds text, one paragraph each.
               content.forEach((item, index) => {
                 const itemName = item?.name;
-                if (typeof itemName !== 'string' || itemName === 'paragraph')
+                if (itemName === 'paragraph') {
+                  // The schema holds an item's structure only: its props are
+                  // a paragraph's, checked here.
+                  const props = item.props ?? {};
+                  if (!Value.Check(ParagraphPropsSchema, props)) {
+                    for (const error of transformValueErrors(
+                      [...Value.Errors(ParagraphPropsSchema, props)],
+                      { maxErrors: 20 }
+                    )) {
+                      errors.push({
+                        ...error,
+                        path: `${contentPath}/${index}/props${
+                          error.path === 'root'
+                            ? ''
+                            : error.path.startsWith('/')
+                              ? error.path
+                              : `/${error.path}`
+                        }`,
+                      });
+                    }
+                  }
                   return;
+                }
+                if (typeof itemName !== 'string') return;
                 if (!STANDARD_COMPONENT_NAMES.has(itemName)) return;
                 errors.push({
                   path: `${contentPath}/${index}`,

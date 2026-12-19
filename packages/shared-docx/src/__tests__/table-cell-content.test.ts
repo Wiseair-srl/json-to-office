@@ -220,4 +220,23 @@ describe('a table cell of several paragraphs', () => {
         .map((e) => e.path)
     ).toEqual([`${CELL}/1`]);
   });
+
+  it("checks the props of a paragraph item as a paragraph's", () => {
+    const result = validateDocument(
+      tableDocument({
+        cells: [
+          {
+            content: [
+              'Label',
+              { name: 'paragraph', props: { text: 'Body', spacing: 'x' } },
+            ],
+          },
+        ],
+      })
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((e) => e.path)).toContain(
+      `${CELL}/1/props/spacing`
+    );
+  });
 });
