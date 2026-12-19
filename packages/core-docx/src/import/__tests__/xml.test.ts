@@ -35,6 +35,48 @@ describe('parseXml namespace scopes', () => {
   });
 });
 
+describe('parseXml unknown namespaces', () => {
+  it('does not let a known prefix bound to an unknown URI pass as known', () => {
+    const root = parseXml(
+      `<w:body xmlns:w="${W}"><w:p xmlns:w="urn:custom" w:val="1"><w:r/></w:p></w:body>`
+    );
+    expect(root.name).toBe('w:body');
+    const [custom] = elements(root);
+    expect(custom.name).toBe('{urn:custom}p');
+    expect(custom.attrs).toEqual({ '{urn:custom}val': '1' });
+    expect(elements(custom)[0].name).toBe('{urn:custom}r');
+  });
+
+  it('names an element in an unknown default namespace by its URI', () => {
+    const root = parseXml(`<Types xmlns="urn:custom"><Override/></Types>`);
+    expect(root.name).toBe('{urn:custom}Types');
+    expect(elements(root)[0].name).toBe('{urn:custom}Override');
+  });
+
+  it('keeps an unknown namespace under a prefix of its own as written', () => {
+    const root = parseXml(
+      `<w:p xmlns:w="${W}" xmlns:w16du="urn:w16du"><w16du:dateUtc w16du:x="1"/></w:p>`
+    );
+    const [unknown] = elements(root);
+    expect(unknown.name).toBe('w16du:dateUtc');
+    expect(unknown.attrs).toEqual({ 'w16du:x': '1' });
+  });
+
+  it('still reads strict, transitional and no-namespace names as before', () => {
+    const strict = parseXml(
+      `<s:p xmlns:s="http://purl.oclc.org/ooxml/wordprocessingml/main"/>`
+    );
+    expect(strict.name).toBe('w:p');
+    expect(parseXml('<w:p/>').name).toBe('w:p');
+    expect(parseXml('<p xmlns=""/>').name).toBe('p');
+    const mc = parseXml(
+      `<x:AlternateContent xmlns:x="http://schemas.openxmlformats.org/markup-compatibility/2006"><x:Choice Requires="wps"/></x:AlternateContent>`
+    );
+    expect(mc.name).toBe('mc:AlternateContent');
+    expect(elements(mc)[0].attrs).toEqual({ Requires: 'wps' });
+  });
+});
+
 describe('parseXml whitespace normalisation', () => {
   it('normalises literal CRLF and CR to LF, in text and CDATA', () => {
     const root = parseXml('<a>A\r\nB\rC<![CDATA[D\r\nE]]></a>');

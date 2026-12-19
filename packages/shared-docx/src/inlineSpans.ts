@@ -183,6 +183,51 @@ export function scanSpans(
   return spans;
 }
 
+/**
+ * Markdown link syntax, as the compiler reads it: group 2 is the destination,
+ * title included.
+ */
+const LINK = /\[([^\]]+)\]\(((?:[^)\s]+\s+(?:"[^"]*"|'[^']*')\s*)|[^)]+)\)/g;
+
+/** A `{NAME}` placeholder, whose presence turns link parsing off. */
+const PLACEHOLDER = /\{[A-Za-z_][\w]*(?::[\w-]+)?\}/;
+
+/** Stands in for a span or an escape: never a bracket, a quote or a space. */
+const MASK = '\uE001';
+
+/**
+ * `spans` without those sitting in a link's destination or title.
+ *
+ * The compiler reads a span there as the characters written — it is part of a
+ * URL or a ScreenTip, not text to draw — so its attributes are never applied
+ * and nothing about it can be wrong. Links are found the way the compiler finds
+ * them: with every span and escape masked, and not at all when the text holds
+ * a placeholder, whose parser does not recognise links.
+ */
+export function spansOutsideLinkTargets(
+  text: string,
+  spans: readonly InlineSpan[]
+): InlineSpan[] {
+  if (spans.length === 0 || !text.includes('](')) return [...spans];
+  let masked = text.replace(/\\[*_[\]{}\\]/g, MASK + MASK);
+  for (const span of spans) {
+    masked =
+      masked.slice(0, span.start) +
+      MASK.repeat(span.end - span.start) +
+      masked.slice(span.end);
+  }
+  if (PLACEHOLDER.test(masked)) return [...spans];
+  const targets: Array<[number, number]> = [];
+  for (const match of masked.matchAll(LINK)) {
+    const start = match.index! + match[1].length + 3;
+    targets.push([start, start + match[2].length]);
+  }
+  return spans.filter(
+    (span) =>
+      !targets.some(([start, end]) => span.start >= start && span.end <= end)
+  );
+}
+
 function isAttributeBlock(block: string): boolean {
   return block.trimStart().startsWith('.') || block.includes('=');
 }
@@ -433,14 +478,15 @@ export interface InlineSpanIssue {
 /**
  * Every unreadable span in one string: a bad attribute block, or a span
  * holding another. Style names are not checked here: which ones exist is the
- * theme's to say, and the compiler asks it.
+ * theme's to say, and the compiler asks it. A span in a link's destination or
+ * title is characters, not a span, and is not checked.
  */
 export function inlineSpanErrors(
   text: string,
   opaque: readonly OpaqueRange[] = []
 ): Array<{ message: string; span: string }> {
   const errors: Array<{ message: string; span: string }> = [];
-  for (const span of scanSpans(text, opaque)) {
+  for (const span of spansOutsideLinkTargets(text, scanSpans(text, opaque))) {
     try {
       parseSpanAttributes(span.attributes, span.raw, {
         // A token the theme may or may not define: the compiler resolves it.
@@ -456,7 +502,8 @@ export function inlineSpanErrors(
             range.index < innerStart + span.inner.length
         )
         .map((range) => ({ ...range, index: range.index - innerStart }));
-      if (scanSpans(span.inner, innerOpaque).length > 0) {
+      const nested = scanSpans(span.inner, innerOpaque);
+      if (spansOutsideLinkTargets(span.inner, nested).length > 0) {
         throw new InlineSpanError(
           'A span cannot hold another span; write adjacent spans instead',
           span.raw

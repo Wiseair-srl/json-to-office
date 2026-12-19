@@ -195,3 +195,55 @@ describe('fields inside a link label', () => {
     expect(writeInline([text('Page '), page], ctx)).toBe('Page {PAGE}');
   });
 });
+
+describe('breaks after a note marker or a drawing', () => {
+  const pageBreak: DocxIrInline = { kind: 'pageBreak' };
+  const columnBreak: DocxIrInline = { kind: 'columnBreak' };
+  const note: DocxIrInline = {
+    kind: 'noteReference',
+    noteKind: 'footnote',
+    id: 1,
+  };
+  const image: DocxIrInline = {
+    kind: 'image',
+    resourceId: 'r1',
+    widthEmu: 1,
+    heightEmu: 1,
+  };
+
+  it('treats a break after an emitted note marker as trailing', () => {
+    const { ctx, breaks } = context({ note: () => 'fn1' });
+    expect(writeInline([note, pageBreak, note, columnBreak], ctx)).toBe(
+      '[^fn1][^fn1]'
+    );
+    expect(breaks).toEqual([
+      ['page', false],
+      ['column', false],
+    ]);
+  });
+
+  it('does not count a note that is not found', () => {
+    const { ctx, breaks } = context({ note: () => undefined });
+    writeInline([note, pageBreak], ctx);
+    expect(breaks).toEqual([['page', true]]);
+  });
+
+  it('treats a break after a taken drawing as trailing', () => {
+    const objects: unknown[] = [];
+    const { ctx, breaks } = context({
+      onObject: (object) => objects.push(object),
+    });
+    writeInline([image, pageBreak, image, columnBreak], ctx);
+    expect(objects).toHaveLength(2);
+    expect(breaks).toEqual([
+      ['page', false],
+      ['column', false],
+    ]);
+  });
+
+  it('does not count a drawing nobody takes', () => {
+    const { ctx, breaks } = context();
+    writeInline([image, pageBreak], ctx);
+    expect(breaks).toEqual([['page', true]]);
+  });
+});

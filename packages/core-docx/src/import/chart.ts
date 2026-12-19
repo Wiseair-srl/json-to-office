@@ -129,9 +129,8 @@ export function readChart(
     const values = cached.map(Number);
     if (values.some((value) => !Number.isFinite(value))) return undefined;
     // Nor has it bubble sizes: a bubble chart's third dimension would be
-    // dropped without a word, so it too goes to the fallback.
-    const sizes = points(child(ser, 'c:bubbleSize'));
-    if (!sizes || sizes.length > 0) return undefined;
+    // dropped without a word, so it too goes to the fallback, cached or not.
+    if (child(ser, 'c:bubbleSize')) return undefined;
     const name = points(child(ser, 'c:tx'))?.[0];
     series.push({
       ...(name ? { name } : {}),

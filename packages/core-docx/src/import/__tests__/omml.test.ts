@@ -54,4 +54,15 @@ describe('ommlToLatex normal text', () => {
       '\\text{\\{x\\} 50\\% a\\textbackslash{}b \\#\\&\\_\\$}'
     );
   });
+
+  it('keeps repeated spaces inside literal text', () => {
+    expect(run('<m:nor/>', 'A  B')).toBe('\\text{A  B}');
+  });
+
+  it('still collapses repeated generated separators', () => {
+    const math = parseXml(
+      `<m:oMath xmlns:m="${M}"><m:r><m:t>α  β</m:t></m:r></m:oMath>`
+    );
+    expect(ommlToLatex(math)).not.toMatch(/ {2}/);
+  });
 });

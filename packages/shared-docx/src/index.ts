@@ -406,6 +406,7 @@ export {
   inlineSpanErrors,
   parseSpanAttributes,
   scanSpans,
+  spansOutsideLinkTargets,
 } from './inlineSpans';
 export type {
   InlineSpan,
