@@ -215,8 +215,10 @@ function convert(element: XmlElement): string {
       const operator = NARY[char] ?? escapeText(char);
       const sub = child(element, 'm:sub');
       const sup = child(element, 'm:sup');
-      const lower = sub && convertChildren(sub).trim() ? `_${group(sub)}` : '';
-      const upper = sup && convertChildren(sup).trim() ? `^${group(sup)}` : '';
+      const lowerText = sub ? convertChildren(sub) : '';
+      const upperText = sup ? convertChildren(sup) : '';
+      const lower = lowerText.trim() ? `_{${lowerText}}` : '';
+      const upper = upperText.trim() ? `^{${upperText}}` : '';
       return `${operator}${lower}${upper}${group(child(element, 'm:e'))}`;
     }
     case 'm:func':

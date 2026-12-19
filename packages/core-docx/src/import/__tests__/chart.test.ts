@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { readChart } from '../chart';
+import { parseXml } from '../xml';
+
+const C = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+const size = { widthEmu: 1, heightEmu: 1 };
+
+function cache(points: string, count?: number): string {
+  const ptCount = count === undefined ? '' : `<c:ptCount val="${count}"/>`;
+  return `<c:numRef><c:numCache>${ptCount}${points}</c:numCache></c:numRef>`;
+}
+
+function line(values: string): ReturnType<typeof readChart> {
+  return readChart(
+    parseXml(
+      `<c:chartSpace xmlns:c="${C}"><c:chart><c:plotArea><c:lineChart><c:ser><c:val>${values}</c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`
+    ),
+    size
+  );
+}
+
+const pt = (idx: number, v: string): string =>
+  `<c:pt idx="${idx}"><c:v>${v}</c:v></c:pt>`;
+
+describe('readChart cached points', () => {
+  it('keeps out-of-order points at their indices, and a real zero', () => {
+    const chart = line(cache(pt(2, '3') + pt(0, '0') + pt(1, '2'), 3));
+    expect(chart?.series[0].values).toEqual([0, 2, 3]);
+  });
+
+  it('refuses a sparse index far beyond the cache without allocating it', () => {
+    const started = performance.now();
+    expect(line(cache(pt(0, '1') + pt(4_000_000_000, '2')))).toBeUndefined();
+    expect(line(cache(pt(0, '1'), 4_000_000_000))).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('refuses an index outside the declared count', () => {
+    expect(line(cache(pt(0, '1') + pt(5, '2'), 3))).toBeUndefined();
+  });
+
+  it('does not import a missing point as zero', () => {
+    // A gap between two cached values: the IR has no blank point.
+    expect(line(cache(pt(0, '1') + pt(2, '3'), 3))).toBeUndefined();
+    expect(line(cache(pt(0, '1') + pt(1, '') + pt(2, '3'), 3))).toBeUndefined();
+  });
+});

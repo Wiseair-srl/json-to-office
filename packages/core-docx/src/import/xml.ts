@@ -104,7 +104,22 @@ function decode(text: string): string {
   });
 }
 
-type Scope = Map<string, string>;
+/**
+ * The bindings an element declares, linked to its parent's. A lookup walks at
+ * most `maxDepth` links, and declaring a prefix never copies what is inherited.
+ */
+interface Scope {
+  bindings: Map<string, string>;
+  parent: Scope | undefined;
+}
+
+function lookup(scope: Scope | undefined, prefix: string): string | undefined {
+  for (let at = scope; at; at = at.parent) {
+    const uri = at.bindings.get(prefix);
+    if (uri !== undefined) return uri;
+  }
+  return undefined;
+}
 
 /** Parse one XML part into its root element. */
 export function parseXml(
@@ -117,9 +132,10 @@ export function parseXml(
   let root: XmlElement | undefined;
   const stack: Array<{ element: XmlElement; rawName: string; scope: Scope }> =
     [];
-  const rootScope: Scope = new Map([
-    ['xml', 'http://www.w3.org/XML/1998/namespace'],
-  ]);
+  const rootScope: Scope = {
+    bindings: new Map([['xml', 'http://www.w3.org/XML/1998/namespace']]),
+    parent: undefined,
+  };
 
   const fail = (message: string): never => {
     throw new XmlParseError(`${message} at offset ${at}`);
@@ -132,7 +148,7 @@ export function parseXml(
     if (prefix === 'xml') return raw;
     // An unprefixed attribute is in no namespace, whatever the default is.
     if (isAttribute && prefix === '') return raw;
-    const uri = scope.get(prefix);
+    const uri = lookup(scope, prefix);
     if (uri === undefined) return raw;
     const canonical = CANONICAL_PREFIX[uri];
     if (canonical === undefined) return raw;
@@ -237,8 +253,10 @@ export function parseXml(
     let scope = parentScope;
     for (const [key, value] of rawAttrs) {
       if (key === 'xmlns' || key.startsWith('xmlns:')) {
-        if (scope === parentScope) scope = new Map(parentScope);
-        scope.set(key === 'xmlns' ? '' : key.slice(6), value);
+        if (scope === parentScope) {
+          scope = { bindings: new Map(), parent: parentScope };
+        }
+        scope.bindings.set(key === 'xmlns' ? '' : key.slice(6), value);
       }
     }
     const attrs: Record<string, string> = {};

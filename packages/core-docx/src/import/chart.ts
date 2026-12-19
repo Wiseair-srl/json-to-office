@@ -35,8 +35,20 @@ const PLOTS: Record<string, DocxIrChartType> = {
   'c:bubbleChart': 'bubble',
 };
 
-/** The cached points of a `c:strRef`/`c:numRef`/literal, in index order. */
-function points(holder: XmlElement | undefined): string[] {
+/**
+ * Most points one cache may span. Far beyond any chart Office draws, and a
+ * bound on the array a sparse `idx` would otherwise make dense.
+ */
+const MAX_CHART_POINTS = 100_000;
+
+/**
+ * The cached points of a `c:strRef`/`c:numRef`/literal, in index order. A
+ * slot the cache does not fill stays `undefined`, distinct from any value.
+ * Nothing when the cache cannot be read within the bound.
+ */
+function points(
+  holder: XmlElement | undefined
+): Array<string | undefined> | undefined {
   if (!holder) return [];
   const cache =
     descendants(holder, 'c:strCache')[0] ??
@@ -44,12 +56,21 @@ function points(holder: XmlElement | undefined): string[] {
     descendants(holder, 'c:strLit')[0] ??
     descendants(holder, 'c:numLit')[0];
   if (!cache) return [];
-  const out: string[] = [];
-  for (const point of elements(cache, 'c:pt')) {
-    const index = Number(point.attrs.idx ?? out.length);
+  const pts = elements(cache, 'c:pt');
+  const declared = child(cache, 'c:ptCount')?.attrs.val;
+  const count = declared === undefined ? pts.length : Number(declared);
+  if (!Number.isInteger(count) || count < 0 || count > MAX_CHART_POINTS) {
+    return undefined;
+  }
+  const out: Array<string | undefined> = new Array(count).fill(undefined);
+  for (const [position, point] of pts.entries()) {
+    const index = Number(point.attrs.idx ?? position);
+    if (!Number.isInteger(index) || index < 0 || index >= count) {
+      return undefined;
+    }
     out[index] = textOf(child(point, 'c:v'));
   }
-  return Array.from(out, (value) => value ?? '');
+  return out;
 }
 
 function richText(holder: XmlElement | undefined): string | undefined {
@@ -86,16 +107,20 @@ export function readChart(
   const colors: string[] = [];
   for (const ser of elements(plot, 'c:ser')) {
     const labels = points(child(ser, 'c:cat') ?? child(ser, 'c:xVal'));
-    const values = points(child(ser, 'c:val') ?? child(ser, 'c:yVal')).map(
-      Number
-    );
+    const cached = points(child(ser, 'c:val') ?? child(ser, 'c:yVal'));
+    // A gap is not a zero: the IR has no blank point, so such a chart is
+    // left to the caller's fallback rather than given a value it never had.
     if (
-      values.length === 0 ||
-      values.some((value) => !Number.isFinite(value))
+      !labels ||
+      !cached ||
+      cached.length === 0 ||
+      cached.some((value) => value === undefined || value.trim() === '')
     ) {
       return undefined;
     }
-    const name = points(child(ser, 'c:tx'))[0];
+    const values = cached.map(Number);
+    if (values.some((value) => !Number.isFinite(value))) return undefined;
+    const name = points(child(ser, 'c:tx'))?.[0];
     series.push({
       ...(name ? { name } : {}),
       // A series is whole by the time it is IR: one label per value.

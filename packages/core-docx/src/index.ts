@@ -51,6 +51,7 @@ export type {
 } from './import';
 export {
   applyCorrections,
+  ComparisonTooLargeError,
   diffWords,
   proposeCorrections,
 } from './import/corrections';

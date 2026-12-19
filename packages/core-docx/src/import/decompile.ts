@@ -585,16 +585,40 @@ export class Decompiler {
   ): ImportedNode[] {
     const out: ImportedNode[] = [];
     const at = (): string => `${pointer}/${start + out.length}`;
-    /** Apply a break owed by an earlier paragraph to the node about to go in. */
+    /** Origins recorded since the block being converted started. */
+    let mark = this.origins.length;
+    /** Put a break owed by an earlier block in its own empty paragraph. */
+    const placeholder = (): void => {
+      if (!this.pendingBreak || context !== 'flow') return;
+      const prop = this.pendingBreak === 'page' ? 'pageBreak' : 'columnBreak';
+      out.push({ name: 'paragraph', props: { text: '', [prop]: true } });
+      this.pendingBreak = undefined;
+    };
+    /** Apply a break owed by an earlier block to the node about to go in. */
     const push = (node: ImportedNode): void => {
       if (this.pendingBreak && context === 'flow') {
-        const prop = this.pendingBreak === 'page' ? 'pageBreak' : 'columnBreak';
         if (node.name === 'paragraph' || node.name === 'heading') {
-          node.props[prop] = true;
+          node.props[
+            this.pendingBreak === 'page' ? 'pageBreak' : 'columnBreak'
+          ] = true;
+          this.pendingBreak = undefined;
         } else {
-          out.push({ name: 'paragraph', props: { text: '', [prop]: true } });
+          // The placeholder takes the slot the node was converted for: the
+          // node and every one after it from the same block move down one.
+          const slot = start + out.length;
+          const shift = (value: string): string => {
+            if (!value.startsWith(`${pointer}/`)) return value;
+            const rest = value.slice(pointer.length + 1);
+            const match = /^(\d+)(.*)$/s.exec(rest);
+            if (!match || +match[1] < slot) return value;
+            return `${pointer}/${+match[1] + 1}${match[2]}`;
+          };
+          for (const origin of this.origins.slice(mark)) {
+            origin.pointer = shift(origin.pointer);
+            origin.textPointer = shift(origin.textPointer);
+          }
+          placeholder();
         }
-        this.pendingBreak = undefined;
       }
       out.push(node);
     };
@@ -621,8 +645,12 @@ export class Decompiler {
 
     for (let index = 0; index < blocks.length; index += 1) {
       const block = blocks[index];
+      mark = this.origins.length;
       if (carriesOnlySectionBookmark(block)) continue;
       if (block.kind === 'table') {
+        // A table is never the node a break can sit on: its slot comes after
+        // the break's own paragraph.
+        placeholder();
         push(this.table(block, at()));
         continue;
       }
@@ -672,13 +700,18 @@ export class Decompiler {
           index += 1;
         }
         index -= 1;
-        for (const node of this.list(items, reference, at())) push(node);
+        placeholder();
+        const list = this.list(items, reference, at());
+        for (const node of list.nodes) push(node);
+        // A break inside the list takes effect after it, not before.
+        if (list.breakAfter) this.pendingBreak = list.breakAfter;
         continue;
       }
 
-      for (const node of this.paragraph(block, target, at(), context)) {
-        push(node);
-      }
+      const paragraph = this.paragraph(block, target, at(), context);
+      for (const node of paragraph.nodes) push(node);
+      // A break the paragraph ends with starts the block after it.
+      if (paragraph.breakAfter) this.pendingBreak = paragraph.breakAfter;
     }
     if (this.pendingBreak && context === 'flow' && out.length > 0) {
       // A break with nothing after it in this container still ends the page.
@@ -1054,7 +1087,7 @@ export class Decompiler {
     target: StyleTarget,
     pointer: string,
     context: 'flow' | 'chrome' | 'box'
-  ): ImportedNode[] {
+  ): { nodes: ImportedNode[]; breakAfter?: 'page' | 'column' } {
     const heading = target.kind === 'heading';
     const sourceStyle = this.source.paragraph(paragraph.styleId);
     const generatedStyle = this.generated.paragraph(target.wordId);
@@ -1069,7 +1102,7 @@ export class Decompiler {
       )
     ) {
       const rule = dividerOf(truth, this.measureTwips);
-      if (rule) return [rule];
+      if (rule) return { nodes: [rule] };
     }
     const options: TextOptions = {
       where: pointer,
@@ -1178,9 +1211,14 @@ export class Decompiler {
       before: points(truth.spacing?.beforeTwips ?? 0),
       after: points(truth.spacing?.afterTwips ?? 0),
     };
+    // Each object is a node of its own after the paragraph's: what it holds
+    // is addressed from the slot it takes.
+    const slot = /^(.*)\/(\d+)$/.exec(pointer);
+    const objectPointer = (): string =>
+      slot ? `${slot[1]}/${+slot[2] + nodes.length}` : pointer;
     inline.objects.forEach((object, index) => {
       if (!onlyObjects && index === 0) this.lose('inline-object', pointer);
-      const node = this.object(object, pointer, { alignment, spacing });
+      const node = this.object(object, objectPointer(), { alignment, spacing });
       if (!node) return;
       if (onlyObjects && index === 0 && inline.breakBefore === 'page') {
         this.pendingBreak ??= 'page';
@@ -1188,11 +1226,9 @@ export class Decompiler {
       nodes.push(node);
     });
     if (onlyBreak) {
-      this.pendingBreak = inline.breakBefore ?? inline.breakAfter;
-    } else if (inline.breakAfter) {
-      this.pendingBreak = inline.breakAfter;
+      return { nodes, breakAfter: inline.breakBefore ?? inline.breakAfter };
     }
-    return nodes;
+    return { nodes, breakAfter: inline.breakAfter };
   }
 
   /* ---------------------------------------------------------------- *
@@ -1428,7 +1464,7 @@ export class Decompiler {
     items: DocxIrParagraph[],
     reference: string,
     pointer: string
-  ): ImportedNode[] {
+  ): { nodes: ImportedNode[]; breakAfter?: 'page' | 'column' } {
     const definition = this.ir.numbering.find(
       (entry) => entry.reference === reference
     );
@@ -1451,6 +1487,7 @@ export class Decompiler {
     const endnotes: Array<{ id: string; text: string }> = [];
     const commentIds: number[] = [];
     const after: ImportedNode[] = [];
+    let breakAfter: 'page' | 'column' | undefined;
     const listItems: Array<
       string | { text: string; level?: number; id?: string }
     > = [];
@@ -1472,7 +1509,7 @@ export class Decompiler {
         if (node) after.push(node);
       }
       if (inline.breakAfter || inline.breakBefore) {
-        this.pendingBreak = inline.breakAfter ?? inline.breakBefore;
+        breakAfter = inline.breakAfter ?? inline.breakBefore;
       }
       // An item with no text is not generated at all, unless it is a tracked
       // deletion, whose new text is empty by definition.
@@ -1499,7 +1536,7 @@ export class Decompiler {
       );
       void index;
     });
-    if (listItems.length === 0) return after;
+    if (listItems.length === 0) return { nodes: after, breakAfter };
 
     const usedLevels = new Set(
       listItems.map((item) => (typeof item === 'string' ? 0 : item.level ?? 0))
@@ -1535,7 +1572,7 @@ export class Decompiler {
     if (comment) props.comment = comment;
     if (footnotes.length > 0) props.footnotes = footnotes;
     if (endnotes.length > 0) props.endnotes = endnotes;
-    return [{ name: 'list', props }, ...after];
+    return { nodes: [{ name: 'list', props }, ...after], breakAfter };
   }
 
   /* ---------------------------------------------------------------- *

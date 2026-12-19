@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { Command } from 'commander';
+import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { registerCoreCommands } from '../../cli-register';
+import {
+  assertDistinctPaths,
+  assertImportablePackage,
+  correctionsBaseline,
+} from '../import';
 
 describe('reading a .docx back', () => {
   const program = registerCoreCommands(new Command());
@@ -36,4 +44,120 @@ describe('reading a .docx back', () => {
       command('corrections').registeredArguments.map((a) => a.name())
     ).toEqual(['source', 'edited']);
   });
+});
+
+describe('import and corrections destinations', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jto-import-paths-'));
+  const input = join(dir, 'in.docx');
+  writeFileSync(input, 'x');
+
+  it('accepts distinct paths', () => {
+    expect(() =>
+      assertDistinctPaths(
+        [{ label: 'Word document', path: input }],
+        [
+          { label: 'output document', path: join(dir, 'a.json') },
+          { label: 'theme', path: join(dir, 'b.json') },
+          { label: 'report', path: undefined },
+        ]
+      )
+    ).not.toThrow();
+  });
+
+  it('refuses two destinations that are the same file', () => {
+    expect(() =>
+      assertDistinctPaths(
+        [{ label: 'Word document', path: input }],
+        [
+          { label: 'output document', path: join(dir, 'result.json') },
+          { label: 'report', path: join(dir, '.', 'result.json') },
+        ]
+      )
+    ).toThrow(/report path is the same file as the output document/);
+  });
+
+  it('refuses a destination that overwrites an input, through a link too', () => {
+    const link = join(dir, 'link.docx');
+    symlinkSync(input, link);
+    expect(() =>
+      assertDistinctPaths(
+        [{ label: 'source document', path: input }],
+        [{ label: '--apply', path: link }]
+      )
+    ).toThrow(/--apply path is the same file as the source document/);
+  });
+});
+
+describe('docx compare package policy', () => {
+  it("refuses a file the importer refuses, with the importer's error", async () => {
+    const { DocxImportError } = await import('@json-to-office/core-docx');
+    const refused = assertImportablePackage(
+      'First document',
+      Buffer.from('not a zip')
+    );
+    await expect(refused).rejects.toBeInstanceOf(DocxImportError);
+    await expect(refused).rejects.toThrow(/^First document: /);
+  });
+});
+
+describe('corrections baseline', () => {
+  const source = {
+    name: 'docx',
+    props: { theme: 'minimal' },
+    children: [
+      {
+        name: 'section',
+        props: {},
+        children: [
+          { name: 'heading', props: { text: 'Notice' } },
+          { name: 'paragraph', props: { text: 'Issued on {DATE}.' } },
+        ],
+      },
+    ],
+  };
+
+  it('keeps the source as saved and points the baseline at the theme file', () => {
+    const theme = { name: 'mine' };
+    const { baseline, options } = correctionsBaseline(source, {
+      baseDir: '/x',
+      theme,
+      generatedAt: '2020-01-02T00:00:00.000Z',
+    });
+    expect(source.props.theme).toBe('minimal');
+    expect((baseline as typeof source).props.theme).toBe('jto-cli-theme');
+    expect(options).toEqual({
+      baseDir: '/x',
+      customThemes: { mine: theme, 'jto-cli-theme': theme },
+      generatedAt: '2020-01-02T00:00:00.000Z',
+    });
+  });
+
+  it('finds no correction in a file generated with a theme file and a timestamp', async () => {
+    const core = await import('@json-to-office/core-docx');
+    const theme = {
+      ...structuredClone((core.themes as Record<string, any>).consulting),
+      name: 'mine',
+    };
+    const generatedAt = '2020-01-02T00:00:00.000Z';
+    // As `generate --theme-path --generated-at` builds it.
+    const generated = await core.generateBufferFromJson(
+      {
+        ...structuredClone(source),
+        props: { theme: 'jto-cli-theme' },
+      } as never,
+      { customThemes: { 'jto-cli-theme': theme }, generatedAt } as never
+    );
+    const { baseline, options } = correctionsBaseline(structuredClone(source), {
+      baseDir: process.cwd(),
+      theme,
+      generatedAt,
+    });
+    const result = await core.proposeCorrections(
+      baseline,
+      generated,
+      options as never
+    );
+    expect(result.patches).toEqual([]);
+    expect(result.unapplied).toEqual([]);
+  }, 60_000);
 });

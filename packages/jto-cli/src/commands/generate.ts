@@ -60,7 +60,9 @@ interface GenerateSummary {
   plugins: string[];
 }
 
-function parseGeneratedAt(value: string | undefined): string | undefined {
+export function parseGeneratedAt(
+  value: string | undefined
+): string | undefined {
   if (!value) return undefined;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) {

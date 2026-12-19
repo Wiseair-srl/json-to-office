@@ -4,7 +4,7 @@
  * JSON a file was generated from, and measuring two files against each other.
  */
 import { Command } from 'commander';
-import { readFileSync, writeFileSync } from 'fs';
+import { readFileSync, realpathSync, writeFileSync } from 'fs';
 import { basename, dirname, extname, join, resolve } from 'path';
 import chalk from 'chalk';
 import {
@@ -16,7 +16,9 @@ import {
   EXIT_CODES,
   type UiLine,
 } from './ui.js';
+import type { ProposeCorrectionsOptions } from '@json-to-office/core-docx';
 import { exitAfterFlush } from './exit.js';
+import { parseGeneratedAt } from './generate.js';
 
 type OutputFormat = 'pretty' | 'json';
 
@@ -36,6 +38,122 @@ function readJson(label: string, filePath: string): unknown {
     throw new Error(
       `${label} is not valid JSON (${filePath}): ${error.message}`
     );
+  }
+}
+
+/**
+ * A path as the file system sees it: symlinks followed, and for a file that
+ * does not exist yet, through its directory.
+ */
+function canonicalPath(filePath: string): string {
+  const absolute = resolve(process.cwd(), filePath);
+  try {
+    return realpathSync.native(absolute);
+  } catch {
+    try {
+      return join(realpathSync.native(dirname(absolute)), basename(absolute));
+    } catch {
+      return absolute;
+    }
+  }
+}
+
+/**
+ * Refuse a set of destinations where one would overwrite an input or another
+ * destination. Checked before anything is written, so a refused run leaves
+ * every file as it was.
+ */
+export function assertDistinctPaths(
+  inputs: Array<{ label: string; path: string | undefined }>,
+  outputs: Array<{ label: string; path: string | undefined }>
+): void {
+  const taken = new Map<string, string>();
+  for (const { label, path } of inputs) {
+    if (path === undefined) continue;
+    const key = canonicalPath(path);
+    if (!taken.has(key)) taken.set(key, label);
+  }
+  for (const { label, path } of outputs) {
+    if (path === undefined) continue;
+    const key = canonicalPath(path);
+    const other = taken.get(key);
+    if (other !== undefined) {
+      throw new Error(
+        `The ${label} path is the same file as the ${other} (${path}); choose another path.`
+      );
+    }
+    taken.set(key, label);
+  }
+}
+
+/** Key `generate --theme-path` registers the requested theme under. */
+const REQUESTED_THEME_KEY = 'jto-cli-theme';
+
+/**
+ * What `proposeCorrections` needs to build the baseline the edited file was
+ * generated as: the same theme and timestamp `generate` used. A theme file
+ * replaces the source's `props.theme` there, as it does in `generate`; the
+ * returned `baseline` carries that, while the source itself is left alone, so
+ * patches still apply to the JSON as saved.
+ */
+export function correctionsBaseline(
+  source: unknown,
+  options: { baseDir: string; theme?: unknown; generatedAt?: string }
+): {
+  baseline: unknown;
+  options: Pick<
+    ProposeCorrectionsOptions,
+    'baseDir' | 'customThemes' | 'generatedAt'
+  >;
+} {
+  const { theme, generatedAt, baseDir } = options;
+  let baseline = source;
+  // The theme file is read as JSON; the generator validates it.
+  let customThemes: ProposeCorrectionsOptions['customThemes'];
+  if (theme && typeof theme === 'object') {
+    const name = (theme as { name?: unknown }).name;
+    customThemes = {
+      ...(typeof name === 'string' && name ? { [name]: theme } : {}),
+      [REQUESTED_THEME_KEY]: theme,
+    } as ProposeCorrectionsOptions['customThemes'];
+    if (source && typeof source === 'object' && !Array.isArray(source)) {
+      const props = (source as { props?: Record<string, unknown> }).props;
+      baseline = {
+        ...source,
+        props: { ...props, theme: REQUESTED_THEME_KEY },
+      };
+    }
+  }
+  return {
+    baseline,
+    options: {
+      baseDir,
+      ...(customThemes ? { customThemes } : {}),
+      ...(generatedAt !== undefined ? { generatedAt } : {}),
+    },
+  };
+}
+
+/**
+ * Refuse a package the importer would refuse (macro-enabled, too large, an
+ * implausible compression ratio, not a package at all) before anything
+ * renders it.
+ */
+export async function assertImportablePackage(
+  label: string,
+  bytes: Uint8Array
+): Promise<void> {
+  const { importDocx, DocxImportError } = await import(
+    '@json-to-office/core-docx'
+  );
+  try {
+    await importDocx(bytes);
+  } catch (error) {
+    // Only the importer's refusals; anything else it trips on is not a
+    // reason to keep the package from rendering.
+    if (error instanceof DocxImportError) {
+      throw new DocxImportError(error.code, `${label}: ${error.message}`);
+    }
   }
 }
 
@@ -117,6 +235,17 @@ export function createImportCommand(): Command {
             process.cwd(),
             options.themeOut ?? `${stem}.docx.theme.json`
           );
+          const reportPath = options.report
+            ? resolve(process.cwd(), options.report)
+            : undefined;
+          assertDistinctPaths(
+            [{ label: 'Word document', path: inputPath }],
+            [
+              { label: 'output document', path: outputPath },
+              { label: 'theme', path: themePath },
+              { label: 'report', path: reportPath },
+            ]
+          );
           const { importDocxWithCoverage, formatImportCoverage } = await import(
             '@json-to-office/jto-ops'
           );
@@ -130,9 +259,6 @@ export function createImportCommand(): Command {
           );
           writeFileSync(outputPath, JSON.stringify(imported.document, null, 2));
           writeFileSync(themePath, JSON.stringify(imported.theme, null, 2));
-          const reportPath = options.report
-            ? resolve(process.cwd(), options.report)
-            : undefined;
           if (reportPath) {
             writeFileSync(reportPath, JSON.stringify(imported.report, null, 2));
           }
@@ -184,6 +310,7 @@ interface CorrectionsOptions {
   output?: string;
   apply?: string;
   themePath?: string;
+  generatedAt?: string;
   format?: OutputFormat;
 }
 
@@ -201,6 +328,10 @@ export function createCorrectionsCommand(): Command {
     )
     .option('--theme-path <path>', 'Theme file the document was generated with')
     .option(
+      '--generated-at <iso>',
+      'Generation timestamp the document was generated with (ISO 8601)'
+    )
+    .option(
       '-f, --format <format>',
       "Output format: 'pretty' or 'json'",
       'pretty'
@@ -217,35 +348,48 @@ export function createCorrectionsCommand(): Command {
           'Comparing with the generated baseline...',
           async () => {
             const sourcePath = resolve(process.cwd(), sourceInput);
-            const source = readJson('Source document', sourcePath);
-            const edited = readBytes(
-              'Edited document',
-              resolve(process.cwd(), editedInput)
+            const editedPath = resolve(process.cwd(), editedInput);
+            const themeFile = options.themePath
+              ? resolve(process.cwd(), options.themePath)
+              : undefined;
+            const outputPath = options.output
+              ? resolve(process.cwd(), options.output)
+              : undefined;
+            const applyPath = options.apply
+              ? resolve(process.cwd(), options.apply)
+              : undefined;
+            assertDistinctPaths(
+              [
+                { label: 'source document', path: sourcePath },
+                { label: 'edited document', path: editedPath },
+                { label: 'theme', path: themeFile },
+              ],
+              [
+                { label: '--output', path: outputPath },
+                { label: '--apply', path: applyPath },
+              ]
             );
+            const generatedAt = parseGeneratedAt(options.generatedAt);
+            const source = readJson('Source document', sourcePath);
+            const edited = readBytes('Edited document', editedPath);
             const core = await import('@json-to-office/core-docx');
-            const customThemes: Record<string, unknown> = {};
-            if (options.themePath) {
-              const theme = readJson(
-                'Theme',
-                resolve(process.cwd(), options.themePath)
-              ) as { name?: string };
-              if (theme.name) customThemes[theme.name] = theme;
-            }
-            const result = await core.proposeCorrections(source, edited, {
+            const theme = themeFile ? readJson('Theme', themeFile) : undefined;
+            const baseline = correctionsBaseline(source, {
               baseDir: dirname(sourcePath),
-              ...(Object.keys(customThemes).length > 0
-                ? { customThemes: customThemes as never }
-                : {}),
+              theme,
+              generatedAt,
             });
-            if (options.output) {
-              writeFileSync(
-                resolve(process.cwd(), options.output),
-                JSON.stringify(result, null, 2)
-              );
+            const result = await core.proposeCorrections(
+              baseline.baseline,
+              edited,
+              baseline.options
+            );
+            if (outputPath) {
+              writeFileSync(outputPath, JSON.stringify(result, null, 2));
             }
-            if (options.apply) {
+            if (applyPath) {
               writeFileSync(
-                resolve(process.cwd(), options.apply),
+                applyPath,
                 JSON.stringify(
                   core.applyCorrections(source, result.patches),
                   null,
@@ -300,6 +444,7 @@ ${chalk.gray('Examples:')}
   $ jto docx corrections report.json report-reviewed.docx
   $ jto docx corrections report.json reviewed.docx -o patches.json
   $ jto docx corrections report.json reviewed.docx --apply report.next.json   ${chalk.dim('# then diff the two')}
+  $ jto docx corrections report.json reviewed.docx --theme-path report.theme.json --generated-at 2026-01-01T00:00:00Z
 `
     );
 }
@@ -351,12 +496,20 @@ export function createCompareCommand(): Command {
               `Invalid --min-score: "${options.minScore}" (expected 0 to 1)`
             );
           }
-          const { compareDocx } = await import('@json-to-office/jto-ops');
-          const result = await compareDocx(
-            readBytes('First document', resolve(process.cwd(), a)),
-            readBytes('Second document', resolve(process.cwd(), b)),
-            { dpi, diffImages: Boolean(options.diffDir) }
+          const first = readBytes('First document', resolve(process.cwd(), a));
+          const second = readBytes(
+            'Second document',
+            resolve(process.cwd(), b)
           );
+          // The same package policy as the importer, for both files, before
+          // either is written out for LibreOffice.
+          await assertImportablePackage('First document', first);
+          await assertImportablePackage('Second document', second);
+          const { compareDocx } = await import('@json-to-office/jto-ops');
+          const result = await compareDocx(first, second, {
+            dpi,
+            diffImages: Boolean(options.diffDir),
+          });
           const written: string[] = [];
           if (options.diffDir) {
             const { mkdirSync } = await import('fs');
