@@ -438,7 +438,7 @@ The header row emits `<w:tblHeader/>` unless `repeatHeaderOnPageBreak` is explic
 
 A cell renders one paragraph. A string — with the inline formatting syntax — or a `paragraph` gives it its text, styled by the cell's `font`, `color` and alignment, with a `paragraph`'s own `font` and `revision` layered on top. An `image` or a `visual` sits in that paragraph as a drawing, and a `highcharts` chart as the image it renders to.
 
-A cell of several paragraphs holds an array, one item per paragraph: a string, or a `paragraph`. Every paragraph takes the cell's `spacing`, alignment and `font.lineSpacing`; a `paragraph` item may state its own `spacing`, `alignment` and `font.lineSpacing` instead. A `comment` on the cell covers its first paragraph, and a cell `revision` cannot be stated on several. An array holds only strings and paragraphs: an `image` or any other component among its items is refused with `unsupported_cell_content` at the item.
+A cell of several paragraphs holds an array, one item per paragraph: a string, or a `paragraph`. Every paragraph takes the cell's `spacing`, alignment and `font.lineSpacing`; a `paragraph` item may state its own `spacing`, `alignment` and `font.lineSpacing` instead, and `keepNext` or `keepLines` to hold it with the next paragraph or on one page (a boxed example kept whole). A `comment` on the cell covers its first paragraph, and a cell `revision` cannot be stated on several. An array holds only strings and paragraphs: an `image` or any other component among its items is refused with `unsupported_cell_content` at the item.
 
 ```json
 {

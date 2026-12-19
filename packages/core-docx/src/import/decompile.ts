@@ -2262,6 +2262,10 @@ export class Decompiler {
           if (alignment !== alignmentProp(truth.alignment)) {
             props.alignment = alignment;
           }
+          // Keeping a paragraph with the next is what holds a boxed example
+          // together on one page.
+          if (own.keepNext) props.keepNext = true;
+          if (own.keepLines) props.keepLines = true;
           // The cell's line spacing is the tallest of its paragraphs'; one
           // set tighter keeps its own.
           const ownLine = lineSpacingProp(own.spacing);
