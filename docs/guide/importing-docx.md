@@ -76,7 +76,7 @@ What comes back reliably: the text of paragraphs and headings, the items of a `l
 
 ## From the playground
 
-In the playground's **New Document** dialog, pick **Import .docx…** under _Base Document_ and choose the file. The name is filled in from the file's name.
+In the playground's **New Document** dialog, click **Import .docx…** at the bottom left and choose the file: it is imported at once, named after the file unless you typed a name first. **Import .docx…** is also under _Base Document_, with the file chosen in the dialog.
 
 The import creates two files: the document, and the theme derived from its styles, named after the document (`annual-report.docx.theme.json` for _Annual report_). If a theme with that name already exists, built-in or in the playground, the new one gets a `-2`, `-3`… suffix, and the document's `theme` points at it. Images come in inlined, so the document previews straight away.
 
