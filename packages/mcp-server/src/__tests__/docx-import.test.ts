@@ -369,6 +369,12 @@ describe('refusals', () => {
     });
   });
 
+  it('reads a file of exactly the cap, and lets the importer judge it', async () => {
+    const file = path.join(scratch, 'at-the-cap.docx');
+    await fs.writeFile(file, Buffer.alloc(MAX_IMPORT_BYTES));
+    expect(codes(await refused({ path: file }))).toEqual(['E_IMPORT_NOT_DOCX']);
+  });
+
   it('refuses a theme name no file can carry', async () => {
     const out = await refused({ path: reportPath, themeName: '../escape' });
     expect(codes(out)).toEqual([ERROR_CODES.IMPORT_THEME_NAME]);
@@ -444,14 +450,15 @@ describe('themeNameFromFileName', () => {
  */
 describe('files on disk', () => {
   async function connect(
-    options: Parameters<typeof createToolDeps>[0] = {}
+    options: Parameters<typeof createToolDeps>[0] = {},
+    sharedRoot?: string
   ): Promise<{
     root: string;
     import: (args: Record<string, unknown>) => Promise<any>;
     callTool: (name: string, args: Record<string, unknown>) => Promise<any>;
     close: () => Promise<void>;
   }> {
-    const root = await fs.mkdtemp(path.join(scratch, 'root-'));
+    const root = sharedRoot ?? (await fs.mkdtemp(path.join(scratch, 'root-')));
     const server = createServer(
       createToolDeps({
         outputRoot: createOutputRoot({ flagDir: root }),
@@ -500,6 +507,77 @@ describe('files on disk', () => {
         ]);
         expect(new Set(results.map((out) => out.imagesDir)).size).toBe(4);
       } finally {
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'keeps two servers on one directory apart',
+    async () => {
+      // Each server builds its own output root for the same place.
+      const first = await connect();
+      const second = await connect({}, first.root);
+      try {
+        const results = await Promise.all([
+          first.import({ path: reportPath }),
+          second.import({ path: reportPath, themeName: 'house' }),
+          first.import({ path: reportPath, themeName: 'house' }),
+          second.import({ path: reportPath }),
+        ]);
+        for (const out of results) {
+          expect(out.ok, JSON.stringify(out.diagnostics)).toBe(true);
+          const theme = JSON.parse(await fs.readFile(out.themePath, 'utf8'));
+          expect(theme.name).toBe(out.themeName);
+          expect(await fs.readdir(out.imagesDir)).toEqual(['image-001.png']);
+        }
+        expect(results.map((out) => out.themeName).sort()).toEqual([
+          'house',
+          'house',
+          'quarterly-report',
+          'quarterly-report-2',
+        ]);
+        expect(new Set(results.map((out) => out.imagesDir)).size).toBe(4);
+      } finally {
+        await first.close();
+        await second.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'says so when a replaced theme could not be put back',
+    async () => {
+      const { createMemoryWorkspaceStore } = await import(
+        '../workspace/store.js'
+      );
+      const store = createMemoryWorkspaceStore({ maxDocumentBytes: 64 });
+      const session = await connect({ workspaces: () => store });
+      const theirs = path.join(session.root, 'house.docx.theme.json');
+      await fs.writeFile(theirs, '{"name":"house"}\n');
+      // The last step of putting the theme back is the one made to fail.
+      const spy = vi
+        .spyOn(fsPromises, 'chmod')
+        .mockRejectedValue(new Error('read-only file system'));
+      try {
+        const refused = await session.import({
+          path: reportPath,
+          themeName: 'house',
+        });
+        expect(refused.ok).toBe(false);
+        expect(codes(refused)).toEqual([
+          WORKSPACE_ERROR_CODES.DOCUMENT_TOO_LARGE,
+          ERROR_CODES.IMPORT_THEME_NOT_RESTORED,
+        ]);
+        const note = refused.diagnostics[1];
+        expect(note.message).toContain('read-only file system');
+        expect(note.context.themeName).toBe('house');
+        expect(note.context.path).toContain('house.docx.theme.json');
+        expect(note.suggestion).toContain('themeName');
+      } finally {
+        spy.mockRestore();
         await session.close();
       }
     },
