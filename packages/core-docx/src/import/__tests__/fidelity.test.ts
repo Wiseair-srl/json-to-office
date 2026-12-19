@@ -535,3 +535,24 @@ describe('a table cell of several paragraphs', () => {
     expect(tc.match(/<w:p>/g)).toHaveLength(2);
   });
 });
+
+describe('a table of contents whose entries are formatted directly', () => {
+  it('gives its TOC style the look of the entries', async () => {
+    const imported = await importDocx(
+      await generated(
+        [
+          { name: 'toc', props: { title: 'Contents' } },
+          { name: 'heading', props: { text: 'Alpha', level: 1 } },
+          { name: 'heading', props: { text: 'Beta', level: 1 } },
+        ],
+        // Each entry's text run, inside its link to the heading.
+        (xml) =>
+          xml.replace(
+            /(<w:hyperlink [^>]*w:anchor="_Toc\d+"[^>]*><w:r>)(<w:t)/g,
+            '$1<w:rPr><w:b/><w:sz w:val="30"/></w:rPr>$2'
+          )
+      )
+    );
+    expect(imported.theme.styles?.TOC1).toMatchObject({ size: 15, bold: true });
+  });
+});
