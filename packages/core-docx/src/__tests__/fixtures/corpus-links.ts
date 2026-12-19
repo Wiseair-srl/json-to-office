@@ -66,6 +66,21 @@ export const CASES: CorpusCase[] = [
     ]),
   },
   {
+    // A Markdown title is the link's ScreenTip, on a link out of the document
+    // and on one to a bookmark in it, in double quotes or single.
+    name: 'links/with-tooltip',
+    document: doc([
+      {
+        name: 'heading',
+        id: 'sources',
+        props: { text: 'Sources', level: 1 },
+      },
+      para(
+        'See [the docs](https://example.com/docs "Opens the documentation") and [Sources](#sources \'Where the figures come from\').'
+      ),
+    ]),
+  },
+  {
     name: 'links/internal-anchor',
     document: doc([
       {

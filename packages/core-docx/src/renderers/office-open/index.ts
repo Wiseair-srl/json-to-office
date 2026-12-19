@@ -105,6 +105,9 @@ function installedBackendVersion(): string | undefined {
  *   (`MathInput`) but reads no LaTeX, and the IR carries LaTeX. Declaring it
  *   means a LaTeX-to-`MathInput` translation tested against Word; until then
  *   an equation is refused by name rather than written as its source text.
+ * - `signature-lines` — `@office-open/docx` has no signature line: no
+ *   `o:signatureline` and no picture of one. A line is refused by name rather
+ *   than left out of a document somebody is meant to sign.
  * - `table-merged-cells`, `shading`, `rtl` — vocabulary the compiler does not
  *   require of any backend yet. Both adapters leave them out so the declared
  *   sets keep meaning "proven by a test". `borders` left that list when
@@ -249,6 +252,7 @@ export async function buildDocumentOptions(
     settings: {
       updateFields: ir.settings.updateFields,
       ...(ir.settings.trackRevisions ? { trackRevisions: true } : {}),
+      ...(ir.settings.mirrorMargins ? { mirrorMargins: true } : {}),
       // A text's `\n` is a manual line break inside its paragraph, and Word
       // stretches the line before one across the whole width of a justified
       // paragraph. `w:doNotExpandShiftReturn` sets that line flush instead.
@@ -316,7 +320,11 @@ function noteBodies(
 ): FootnoteOptions[] {
   return notes.map((note) => ({
     id: note.id,
-    children: note.children.map((child) => paragraphOf(child, ctx)),
+    // A note's table goes in as the section child it is; its paragraphs as
+    // paragraph options, which is where the backend puts the note's number.
+    children: note.children.map((child) =>
+      child.kind === 'table' ? block(child, ctx) : paragraphOf(child, ctx)
+    ),
   }));
 }
 

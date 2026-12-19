@@ -590,3 +590,48 @@ describe('validateDocxIr: theme', () => {
     expect(paths(theme({ headingFont: ' ' }))).toEqual(['theme.headingFont']);
   });
 });
+
+describe('validateDocxIr: display math', () => {
+  const display: DocxIrInline = {
+    kind: 'math',
+    latex: 'E = mc^2',
+    display: { alignment: 'center' },
+  };
+
+  it('accepts a display equation alone in its paragraph', () => {
+    expect(validateDocxIr(withBody([paragraph([display])]))).toEqual([]);
+  });
+
+  it('lets bookmark boundaries share its paragraph', () => {
+    const ir = withBody([
+      paragraph([
+        { kind: 'bookmarkStart', id: 1, name: 'eq1' },
+        display,
+        { kind: 'bookmarkEnd', id: 1 },
+      ]),
+    ]);
+    expect(validateDocxIr(ir)).toEqual([]);
+  });
+
+  it('rejects text beside a display equation', () => {
+    const ir = withBody([paragraph([{ kind: 'text', text: 'so ' }, display])]);
+    expect(validateDocxIr(ir).map((issue) => issue.path)).toEqual([
+      'sections[0].children[0].children[0]',
+    ]);
+  });
+
+  it('rejects an alignment it cannot be set at', () => {
+    const ir = withBody([
+      paragraph([
+        {
+          kind: 'math',
+          latex: 'x',
+          display: { alignment: 'justify' as 'center' },
+        },
+      ]),
+    ]);
+    expect(validateDocxIr(ir).map((issue) => issue.path)).toEqual([
+      'sections[0].children[0].children[0].display.alignment',
+    ]);
+  });
+});

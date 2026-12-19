@@ -246,6 +246,7 @@ function checkBlock(block: DocxIrBlock, path: string, scope: Scope): void {
       block.children.forEach((inline, i) =>
         checkInline(inline, `${path}.children[${i}]`, scope)
       );
+      checkDisplayMath(block.children, path, scope);
       return;
 
     case 'table':
@@ -280,6 +281,31 @@ function checkBlock(block: DocxIrBlock, path: string, scope: Scope): void {
     default:
       assertNever(block, 'DocxIrBlock');
   }
+}
+
+/**
+ * Display math has its paragraph to itself. Word draws `m:oMathPara` beside
+ * text as if it were inline, and LibreOffice centres the whole line, text and
+ * all, so a paragraph that mixes the two reads differently in each. Bookmark
+ * boundaries draw nothing and may share it.
+ */
+function checkDisplayMath(
+  children: readonly DocxIrInline[],
+  path: string,
+  scope: Scope
+): void {
+  const display = children.findIndex(
+    (child) => child.kind === 'math' && child.display !== undefined
+  );
+  if (display < 0) return;
+  children.forEach((child, i) => {
+    if (i === display) return;
+    if (child.kind === 'bookmarkStart' || child.kind === 'bookmarkEnd') return;
+    scope.add(
+      `${path}.children[${i}]`,
+      'a display equation must be alone in its paragraph'
+    );
+  });
 }
 
 function checkInline(inline: DocxIrInline, path: string, scope: Scope): void {
@@ -317,6 +343,12 @@ function checkInline(inline: DocxIrInline, path: string, scope: Scope): void {
         inline.target.url.trim() === ''
       ) {
         scope.add(`${path}.target.url`, 'expected a non-empty url');
+      }
+      if (
+        inline.tooltip !== undefined &&
+        (typeof inline.tooltip !== 'string' || inline.tooltip.trim() === '')
+      ) {
+        scope.add(`${path}.tooltip`, 'expected a non-empty string');
       }
       inline.children.forEach((child, i) =>
         checkInline(child, `${path}.children[${i}]`, scope)
@@ -411,6 +443,23 @@ function checkInline(inline: DocxIrInline, path: string, scope: Scope): void {
     case 'math':
       if (typeof inline.latex !== 'string' || !inline.latex.trim()) {
         scope.add(`${path}.latex`, 'expected a non-empty LaTeX string');
+      }
+      if (
+        inline.display !== undefined &&
+        !['left', 'center', 'right'].includes(inline.display.alignment)
+      ) {
+        scope.add(
+          `${path}.display.alignment`,
+          'expected "left", "center" or "right"'
+        );
+      }
+      return;
+
+    case 'signatureLine':
+      for (const key of ['signer', 'signerTitle', 'signerEmail'] as const) {
+        if (inline[key] !== undefined && typeof inline[key] !== 'string') {
+          scope.add(`${path}.${key}`, 'expected a string');
+        }
       }
       return;
 

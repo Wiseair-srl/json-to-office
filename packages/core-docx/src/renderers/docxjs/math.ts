@@ -3,8 +3,10 @@
  *
  * `latexToMath` turns the LaTeX the IR carries into docx's `Math*` components
  * — `MathFraction`, `MathRadical`, `MathSum`, `MathMatrix` and the rest — and
- * docx writes them as `m:oMath`, the equations Word's editor makes. Nothing
- * here builds XML: the renderer draws the equation with docx's own classes,
+ * docx writes them as `m:oMath`, the equations Word's editor makes. A display
+ * equation goes in docx's `MathParagraph` (`m:oMathPara`, docx 9.17.0), so a
+ * reader that is not Word sets it on a line of its own too. Nothing here
+ * builds XML: the renderer draws the equation with docx's own classes,
  * exactly as it draws a chart with `ChartRun`.
  *
  * `docx/math` is loaded when `render()` starts rather than with the package:
@@ -47,9 +49,12 @@ export async function checkFormula(latex: string): Promise<string | undefined> {
   }
 }
 
-/** One equation, as docx's `Math` holding what `latexToMath` built. */
+/**
+ * One equation, as docx's `Math` holding what `latexToMath` built, inside a
+ * `MathParagraph` when it is display math.
+ */
 export function emitMath(run: DocxIrMathRun): ParagraphChild {
-  const { Math, latexToMath } = math.get();
+  const { Math, MathParagraph, latexToMath } = math.get();
   let children: ReturnType<typeof latexToMath>;
   try {
     children = latexToMath(run.latex);
@@ -63,5 +68,10 @@ export function emitMath(run: DocxIrMathRun): ParagraphChild {
   }
   // `Math` is a paragraph child in docx; its declared type is narrower than
   // the union `Paragraph` takes only because the union is not exported whole.
-  return new Math({ children }) as unknown as ParagraphChild;
+  const equation = new Math({ children });
+  if (run.display === undefined) return equation as unknown as ParagraphChild;
+  return new MathParagraph({
+    children: [equation],
+    alignment: run.display.alignment,
+  }) as unknown as ParagraphChild;
 }

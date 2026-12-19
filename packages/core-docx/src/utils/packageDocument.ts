@@ -243,6 +243,76 @@ function canonicalizeEmbeddedFontKeys(zip: AdmZip): void {
   );
 }
 
+/** A signature line's picture frame, as docx.js names it, up to its line. */
+const SIGNATURE_LINE =
+  /(<v:shape\b[^>]*?\bid=")SignatureLine[^"]*("[^>]*>(?:(?!<\/v:shape>)[\s\S])*?<o:signatureline\b)([^>]*)>/g;
+
+/**
+ * Give every signature line an id derived from where it stands.
+ *
+ * docx.js mints two random values per line and takes neither as an option: the
+ * id of the VML shape that frames it, and the GUID Word files a signature
+ * under (`o:signatureline/@id`). A document with a line to sign therefore
+ * differed on every render. Both only have to be unique within the document,
+ * so the shape is numbered and the GUID is the leading 16 bytes of a SHA-256
+ * over the part, the line's position in it and its setup — the same line in
+ * the same place gets the same id, and two lines never share one.
+ *
+ * The lines are numbered across the package in part-name order, so a line in
+ * a header cannot take the number of one in the body.
+ */
+function canonicalizeSignatureLines(zip: AdmZip): void {
+  // Names first, then lookups: the same two-phase rule as the passes above.
+  const names = zip
+    .getEntries()
+    .map((entry) => entry.entryName)
+    .filter((name) => /^word\/[^/]+\.xml$/.test(name))
+    .sort();
+
+  let count = 0;
+  const updates: Array<{ name: string; xml: string }> = [];
+  for (const name of names) {
+    const entry = zip.getEntry(name);
+    if (!entry) continue;
+    const xml = entry.getData().toString('utf8');
+    if (!xml.includes('<o:signatureline')) continue;
+
+    let inPart = 0;
+    const rewritten = xml.replace(
+      SIGNATURE_LINE,
+      (whole, open: string, between: string, attributes: string) => {
+        if (!/\bid="\{[0-9A-Fa-f-]{36}\}"/.test(attributes)) return whole;
+        count += 1;
+        inPart += 1;
+        const setup = attributes.replace(/\s*\bid="\{[^"]*\}"/, '');
+        const hex = createHash('sha256')
+          .update(`${name}\n${inPart}\n${setup}`)
+          .digest('hex')
+          .slice(0, 32)
+          .toUpperCase();
+        const guid = [
+          hex.slice(0, 8),
+          hex.slice(8, 12),
+          hex.slice(12, 16),
+          hex.slice(16, 20),
+          hex.slice(20),
+        ].join('-');
+        return (
+          `${open}SignatureLine${count}${between}` +
+          attributes.replace(/\bid="\{[^"]*\}"/, `id="{${guid}}"`) +
+          '>'
+        );
+      }
+    );
+    if (rewritten !== xml) updates.push({ name, xml: rewritten });
+  }
+
+  for (const update of updates) {
+    const entry = zip.getEntry(update.name);
+    if (entry) zip.updateFile(entry, Buffer.from(update.xml, 'utf8'));
+  }
+}
+
 /** The `docProps/core.xml` creation and modification timestamps. */
 const CORE_TIMESTAMP =
   /(<dcterms:(?:created|modified)\b[^>]*>)[^<]*(<\/dcterms:(?:created|modified)>)/g;
@@ -361,6 +431,7 @@ export function canonicalizeDocxBuffer(
   canonicalizeRelationshipIds(zip);
   canonicalizeEmbeddedPackages(zip, generatedAt);
   canonicalizeEmbeddedFontKeys(zip);
+  canonicalizeSignatureLines(zip);
 
   const isoTimestamp = generatedAt.toISOString();
   const coreProperties = zip.getEntry('docProps/core.xml');

@@ -443,6 +443,7 @@ export function compileDocument(
       ...(structure.language ? { language: structure.language } : {}),
       updateFields: true,
       trackRevisions: structure.trackRevisions === true,
+      ...(structure.mirrorMargins === true ? { mirrorMargins: true } : {}),
       ...(noProofWords(structure.theme)
         ? { noProofWords: noProofWords(structure.theme) }
         : {}),
@@ -1166,6 +1167,7 @@ function compileChromeImage(
     ...(props.floating
       ? { floating: compileFloating(props.floating, ctx, path) }
       : {}),
+    ...(props.locked === true ? { locked: true } : {}),
   };
   recordImageOrigin(ctx, component, [image]);
 
@@ -1225,6 +1227,8 @@ function compileComponent(
       return compileDivider(component, scope);
     case 'equation':
       return compileEquation(component, scope);
+    case 'signature-line':
+      return compileSignatureLine(component, scope);
     case 'text-box':
       return compileTextBox(component, scope);
     case 'columns':
@@ -1354,7 +1358,15 @@ function compileParagraph(
   const styleId = definedParagraphStyleId(props.themeStyle, ctx.theme);
   if (styleId && !ctx.styleIds.has(styleId)) ctx.styleIds.add(styleId);
 
-  const children = compileRuns(props, text, ctx, path, 'inline', true);
+  const children = compileRuns(
+    props,
+    text,
+    ctx,
+    path,
+    'inline',
+    true,
+    scope.measureTwips
+  );
   // A paragraph is a bookmark target only when the author asked for one, and
   // the id is a prop — unlike a heading, whose id sits on the component.
   const bookmarkName = typeof props.id === 'string' ? props.id : undefined;
@@ -2323,11 +2335,14 @@ const DEFAULT_EQUATION_SPACING_PT = 6;
 /**
  * A display equation: a paragraph holding one Word equation and nothing else.
  *
- * Word has no display-equation element of its own to reach for here — an
- * equation alone on its line is how Word tells display math from math inside a
- * sentence, and draws it at full size, with limits above and below a sum. So
- * the paragraph carries the alignment and the space around it, and the run
- * carries the LaTeX for the backend to convert.
+ * The run is marked `display`, which a backend writes as `m:oMathPara`, so
+ * every reader draws it at full size on a line of its own, with limits above
+ * and below a sum, rather than only Word, which works that out from the
+ * equation being alone. The alignment is stated twice, on the equation and on
+ * its paragraph: the first is the one Word and LibreOffice read for display
+ * math, the second is what a reader without it falls back to. The paragraph
+ * carries the space around it, and the run the LaTeX for the backend to
+ * convert.
  */
 function compileEquation(
   component: ComponentDefinition,
@@ -2352,19 +2367,98 @@ function compileEquation(
       ? value
       : DEFAULT_EQUATION_SPACING_PT;
 
+  const alignment: 'left' | 'center' | 'right' =
+    props.alignment === 'left' || props.alignment === 'right'
+      ? props.alignment
+      : 'center';
+
   return [
     {
       kind: 'paragraph',
       id: scope.id,
       path,
       styleId: 'Normal',
-      children: [{ kind: 'math', latex }],
+      children: [{ kind: 'math', latex, display: { alignment } }],
       formatting: {
-        alignment: compileAlignment(props.alignment ?? 'center')!,
+        alignment: compileAlignment(alignment)!,
         spacing: {
           beforeTwips: pointsToTwips(points(spacing.before)),
           afterTwips: pointsToTwips(points(spacing.after)),
         },
+      },
+    },
+  ];
+}
+
+/* ------------------------------------------------------------------ *
+ * Signature lines
+ * ------------------------------------------------------------------ */
+
+/**
+ * A signature line: a paragraph holding Word's own line for a digital
+ * signature and nothing else.
+ *
+ * The line is inline, at the one size Word gives a new one, so the paragraph
+ * is what places it: its alignment, and the space around it. An empty name or
+ * title is left out rather than written as an empty attribute, which Word
+ * would show as a line with nobody to sign it either way.
+ */
+function compileSignatureLine(
+  component: ComponentDefinition,
+  scope: ComponentScope
+): DocxIrBlock[] {
+  const { ctx, path } = scope;
+  const props = (component.props ?? {}) as Record<string, any>;
+  ctx.features.require('signature-lines', path);
+
+  const text = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.trim()
+      ? normalizeUnicodeText(value.trim())
+      : undefined;
+  const signer = text(props.signer);
+  const signerTitle = text(props.signerTitle);
+  const signerEmail = text(props.signerEmail);
+
+  const spacing = (props.spacing ?? {}) as { before?: number; after?: number };
+  const points = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const before = points(spacing.before);
+  const after = points(spacing.after);
+
+  return [
+    {
+      kind: 'paragraph',
+      id: scope.id,
+      path,
+      styleId: 'Normal',
+      children: [
+        {
+          kind: 'signatureLine',
+          ...(signer ? { signer } : {}),
+          ...(signerTitle ? { signerTitle } : {}),
+          ...(signerEmail ? { signerEmail } : {}),
+          ...(typeof props.showSignDate === 'boolean'
+            ? { showSignDate: props.showSignDate }
+            : {}),
+          ...(typeof props.allowComments === 'boolean'
+            ? { allowComments: props.allowComments }
+            : {}),
+        },
+      ],
+      formatting: {
+        alignment: compileAlignment(props.alignment ?? 'left')!,
+        ...(before !== undefined || after !== undefined
+          ? {
+              spacing: {
+                ...(before !== undefined
+                  ? { beforeTwips: pointsToTwips(before) }
+                  : {}),
+                ...(after !== undefined
+                  ? { afterTwips: pointsToTwips(after) }
+                  : {}),
+              },
+            }
+          : {}),
       },
     },
   ];
@@ -2618,7 +2712,12 @@ function compileList(
 
   // One binding for the whole list: ids are declared on the list, and markers
   // may appear in any item.
-  const notes = createNoteBinding(props.footnotes, props.endnotes, ctx);
+  const notes = createNoteBinding(
+    props.footnotes,
+    props.endnotes,
+    ctx,
+    scope.measureTwips
+  );
 
   // The list schema states no allowlist of its own; `noProofWords` reaches
   // here only from a paragraph whose text is a markdown list.
@@ -3014,7 +3113,9 @@ function compileRuns(
   ctx: CompileContext,
   path: string,
   mode: 'inline' | 'literal' = 'inline',
-  math = false
+  math = false,
+  /** The width the text stands in, which a note's table is measured against. */
+  measureTwips?: number
 ): DocxIrInline[] {
   const font = (props.font ?? {}) as Record<string, any>;
   const base = runFormatting(font, props, ctx);
@@ -3032,7 +3133,12 @@ function compileRuns(
     ctx.features.require('breaks', path);
   }
 
-  const notes = createNoteBinding(props.footnotes, props.endnotes, ctx);
+  const notes = createNoteBinding(
+    props.footnotes,
+    props.endnotes,
+    ctx,
+    measureTwips
+  );
 
   if (props.revision) {
     // Revision segments render literally, so a `[^id]` marker inside them
@@ -3250,9 +3356,14 @@ function resolveCrossReference(
 function createNoteBinding(
   footnotes: unknown,
   endnotes: unknown,
-  ctx: CompileContext
+  ctx: CompileContext,
+  measureTwips?: number
 ): NoteBinding | undefined {
-  const declared = new Map<string, { text: string; endnote: boolean }>();
+  type DeclaredNote = { id: string; text: string; table?: unknown };
+  const declared = new Map<
+    string,
+    { text: string; endnote: boolean; table?: unknown }
+  >();
 
   /**
    * First declaration wins, in both directions: within one array and across
@@ -3260,7 +3371,7 @@ function createNoteBinding(
    * would make the outcome depend on authoring order while silently discarding
    * a body.
    */
-  const declare = (note: { id: string; text: string }, endnote: boolean) => {
+  const declare = (note: DeclaredNote, endnote: boolean) => {
     const existing = declared.get(note.id);
     if (existing) {
       warnOnce(
@@ -3276,13 +3387,17 @@ function createNoteBinding(
       );
       return;
     }
-    declared.set(note.id, { text: note.text, endnote });
+    declared.set(note.id, {
+      text: note.text,
+      endnote,
+      ...(note.table !== undefined ? { table: note.table } : {}),
+    });
   };
 
-  for (const note of (footnotes ?? []) as { id: string; text: string }[]) {
+  for (const note of (footnotes ?? []) as DeclaredNote[]) {
     declare(note, false);
   }
-  for (const note of (endnotes ?? []) as { id: string; text: string }[]) {
+  for (const note of (endnotes ?? []) as DeclaredNote[]) {
     declare(note, true);
   }
   if (declared.size === 0) return undefined;
@@ -3316,18 +3431,30 @@ function createNoteBinding(
         id: bodies.length + 1,
         noteKind: note.endnote ? ('endnote' as const) : ('footnote' as const),
       };
+      // One paragraph per line, so an author can write a short list.
+      const paragraphs: DocxIrBlock[] = normalizeUnicodeText(note.text)
+        .split('\n')
+        .map((line, index) => ({
+          kind: 'paragraph' as const,
+          id: `${note.endnote ? 'endnote' : 'footnote'}${resolved.id}:p${index}`,
+          path: `${note.endnote ? 'endnotes' : 'footnotes'}[${resolved.id}].children[${index}]`,
+          styleId: note.endnote ? 'EndnoteText' : 'FootnoteText',
+          children: plainRuns(line, ctx),
+        }));
       bodies.push({
         id: resolved.id,
-        // One paragraph per line, so an author can write a short list.
-        children: normalizeUnicodeText(note.text)
-          .split('\n')
-          .map((line, index) => ({
-            kind: 'paragraph' as const,
-            id: `${note.endnote ? 'endnote' : 'footnote'}${resolved.id}:p${index}`,
-            path: `${note.endnote ? 'endnotes' : 'footnotes'}[${resolved.id}].children[${index}]`,
-            styleId: note.endnote ? 'EndnoteText' : 'FootnoteText',
-            children: plainRuns(line, ctx),
-          })),
+        // The text first: the note's number starts its first paragraph.
+        children: [
+          ...paragraphs,
+          ...(note.table !== undefined
+            ? compileNoteTable(note.table, note.endnote, {
+                ctx,
+                id: `${note.endnote ? 'endnote' : 'footnote'}${resolved.id}:t`,
+                path: `${note.endnote ? 'endnotes' : 'footnotes'}[${resolved.id}].children[${paragraphs.length}]`,
+                measureTwips: measureTwips ?? themeTextWidthTwips(ctx.theme),
+              })
+            : []),
+        ],
       });
       registered.set(id, resolved);
       ctx.features.require(note.endnote ? 'endnotes' : 'footnotes', 'notes');
@@ -3352,6 +3479,79 @@ function createNoteBinding(
       }
     },
   };
+}
+
+/** The theme page's text width: the measure of a note whose host states none. */
+function themeTextWidthTwips(theme: ThemeConfig): number {
+  const page = getPageSetup(theme);
+  return Math.max(
+    0,
+    page.size.width -
+      page.margin.left -
+      page.margin.right -
+      (page.margin.gutter ?? 0)
+  );
+}
+
+/**
+ * The table an endnote holds under its text.
+ *
+ * It is the `table` component in everything but its cells, which are text: a
+ * component in one could declare notes of its own, and Word has no note inside
+ * a note. A note is not a component, so `resolveComponentTree` never saw it;
+ * the table takes `componentDefaults.table` here, as one in page chrome does.
+ * It is measured against the text its note belongs to.
+ *
+ * Endnotes only. Word lays a table out in a footnote, and docx 9.17.0 writes
+ * one, but LibreOffice sets every row of it on the same line, and LibreOffice
+ * is what draws the preview and the PDF. In an endnote it is laid out as a
+ * table in the body is, by both.
+ */
+function compileNoteTable(
+  table: unknown,
+  endnote: boolean,
+  scope: ComponentScope
+): DocxIrBlock[] {
+  const { ctx, path } = scope;
+  if (!table || typeof table !== 'object' || Array.isArray(table)) return [];
+  if (!endnote) {
+    warnOnce(
+      ctx,
+      'footnote',
+      `The table of the footnote at ${path} is left out: LibreOffice, which draws the preview and the PDF, cannot lay a table out in a footnote. Make the note an endnote to keep its table.`
+    );
+    return [];
+  }
+  const props = table as Record<string, any>;
+
+  const cells = (Array.isArray(props.columns) ? props.columns : []).flatMap(
+    (column: Record<string, any>) => [
+      column?.header,
+      ...(Array.isArray(column?.cells) ? column.cells : []),
+    ]
+  );
+  const annotated = cells.some(
+    (cell: Record<string, any> | undefined) =>
+      cell !== undefined &&
+      cell !== null &&
+      ((cell.content !== undefined && typeof cell.content !== 'string') ||
+        cell.comment !== undefined ||
+        cell.revision !== undefined)
+  );
+  if (annotated) {
+    warnOnce(
+      ctx,
+      'table',
+      `The table of the note at ${path} is left out: a cell of a table in a note holds text only, with no component, comment or revision.`
+    );
+    return [];
+  }
+
+  const component = resolveComponentDefaults(
+    { name: 'table', props } as unknown as ComponentDefinition,
+    ctx.theme
+  );
+  return compileTable(component, scope);
 }
 
 /**
@@ -4198,6 +4398,7 @@ function compileImage(
     ...(props.floating
       ? { floating: compileFloating(props.floating, ctx, path) }
       : {}),
+    ...(props.locked === true ? { locked: true } : {}),
   };
   recordImageOrigin(ctx, component, [image]);
 
@@ -5625,6 +5826,7 @@ function cellImage(
     resourceId: declareResource(loaded, mediaType, ctx),
     widthEmu: pixelsToEmu(size.width),
     heightEmu: pixelsToEmu(size.height),
+    ...(props.locked === true ? { locked: true } : {}),
   };
   recordImageOrigin(ctx, component, [image]);
   return [image];

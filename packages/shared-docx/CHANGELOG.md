@@ -1,5 +1,19 @@
 # @json-to-office/shared-docx
 
+## 7.11.0
+
+### Minor Changes
+
+- f8e10fb: An endnote takes a `table` under its text, for the figures behind a claim: the props of the `table` component, with cells of text only. Both renderers write it. Footnotes keep to text, because LibreOffice, which draws the preview and the PDF, cannot lay a table out in one.
+- 89d78a2: `locked` on an `image` stops Word selecting it with the mouse, so a logo cannot be dragged, resized or reformatted by accident. It works in the body, in a table cell and in a header or footer, on both renderers.
+- 45b199f: `mirrorMargins` on the `docx` root mirrors the margins of facing pages, for a document printed on both sides: `left` becomes the inside margin, `right` the outside one, and the `gutter` moves to the inside of each sheet. Both renderers write it.
+- 24ec024: A new `signature-line` component draws Word's line for a digital signature: an X, the line, and the signer's name and title under it. It takes `signer`, `signerTitle`, `signerEmail`, `showSignDate`, `allowComments`, `alignment` and `spacing`, and the document is written unsigned, to be signed in Word for Windows. Only the default `docxjs` renderer draws it; `office-open` refuses it by name.
+
+### Patch Changes
+
+- 8ab14c6: Bump docx to 9.18.0. A link in a header or footer shown on several kinds of page gets its relationship in each of them, a picture inside a link to a bookmark leads there, and U+FFFE and U+FFFF, which XML does not allow, are left out of the text.
+- fb3d846: An `equation` is written as display math (`m:oMathPara`, docx's `MathParagraph`) with its alignment stated on it, so LibreOffice and other readers set it on a line of its own as Word does, rather than at the left in inline size.
+
 ## 7.10.5
 
 ### Patch Changes

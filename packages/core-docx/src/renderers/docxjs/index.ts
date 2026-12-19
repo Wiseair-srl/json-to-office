@@ -17,6 +17,7 @@ import {
   ImageRun,
   Packer,
   LineRuleType,
+  MultiplePagesType,
   Paragraph,
   type Run,
   Table,
@@ -65,6 +66,7 @@ import {
 } from './emit';
 import { docxSubpath } from './docxSubpath';
 import { checkFormula, loadDocxMath } from './math';
+import { loadDocxSignatureLines } from './signatureLines';
 import {
   chooseMarkers,
   createDrawingGroupFactory,
@@ -94,7 +96,8 @@ const shapes = docxSubpath(
  * `drawing-groups` were backend gaps until docx 9.8.0; they are drawn through
  * `docx/charts` and `docx/shapes`, each imported at render time rather than
  * with the package (see `docxSubpath.ts`, #478). `math` is drawn the same way,
- * through `docx/math` (docx 9.15.1).
+ * through `docx/math` (docx 9.15.1), and `signature-lines` through
+ * `docx/signature-lines` (docx 9.18.0).
  */
 const DOCXJS_CAPABILITIES: ReadonlySet<DocxFeature> = new Set([
   'paragraphs',
@@ -110,6 +113,7 @@ const DOCXJS_CAPABILITIES: ReadonlySet<DocxFeature> = new Set([
   'svg-images',
   'charts',
   'math',
+  'signature-lines',
   'text-frames',
   'text-boxes',
   'drawing-groups',
@@ -143,6 +147,7 @@ export function createDocxJsRenderer(): DocxRenderer {
     ): Promise<Uint8Array> {
       await loadDocxCharts();
       await loadDocxMath();
+      await loadDocxSignatureLines();
       const prepared = await prepareImages(
         ir,
         renderOptions?.svgRasterFallback
@@ -229,6 +234,10 @@ export function buildDocument(
       updateFields: ir.settings.updateFields,
       ...(ir.settings.trackRevisions ? { trackRevisions: true } : {}),
     },
+    // Word's Page Setup > Multiple pages > Mirror margins (docx 9.18.0).
+    ...(ir.settings.mirrorMargins
+      ? { multiplePages: { type: MultiplePagesType.MIRROR_MARGINS } }
+      : {}),
     // A text's `\n` is a manual line break inside its paragraph, and Word
     // stretches the line before one across the whole width of a justified
     // paragraph — a two-word line spread edge to edge. `w:doNotExpandShiftReturn`
@@ -314,12 +323,16 @@ function themeOptions(theme: DocxIrTheme): IThemeOptions {
 function noteBodies(
   notes: readonly DocxIrNote[],
   resources: EmitResources
-): Record<string, { children: Paragraph[] }> {
-  const bodies: Record<string, { children: Paragraph[] }> = {};
+): Record<string, { children: (Paragraph | Table)[] }> {
+  const bodies: Record<string, { children: (Paragraph | Table)[] }> = {};
   for (const note of notes) {
     bodies[String(note.id)] = {
+      // Paragraphs, and since docx 9.17.0 the table a note may hold under
+      // them (dolanmiu/docx#3979).
       children: emitOutsideBody(() =>
-        note.children.map((block) => emitBlock(block, resources) as Paragraph)
+        note.children.map(
+          (block) => emitBlock(block, resources) as Paragraph | Table
+        )
       ),
     };
   }
@@ -432,6 +445,8 @@ async function prepareImages(
         ...(image.floating
           ? { floating: floatingOptions(image.floating) }
           : {}),
+        // Word's own lock against the mouse (docx 9.18.0).
+        ...(image.locked ? { locks: { selection: true } } : {}),
         // `altText` is deliberately not passed. docx.js would write it into
         // `wp:docPr`, and no DOCX this pipeline has ever produced carries it —
         // adding it now would rewrite every document with an alt-bearing

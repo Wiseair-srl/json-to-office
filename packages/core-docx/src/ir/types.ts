@@ -92,6 +92,12 @@ export interface DocxIrSettings {
   updateFields: boolean;
   /** Turn on Word's track-changes mode in the produced document. */
   trackRevisions: boolean;
+  /**
+   * Mirror the margins of facing pages (`w:mirrorMargins`): on an even page
+   * the left margin and the gutter are on the right. A document setting, not
+   * a section's, which is why it is here and not on the page.
+   */
+  mirrorMargins?: boolean;
   /** Words the proofer should skip, applied as `w:noProof` on matching runs. */
   noProofWords?: string[];
 }
@@ -466,7 +472,8 @@ export type DocxIrInline =
   | DocxIrShapeRun
   | DocxIrDrawingGroupRun
   | DocxIrChartRun
-  | DocxIrMathRun;
+  | DocxIrMathRun
+  | DocxIrSignatureLineRun;
 
 /**
  * A native text box: a shape holding paragraphs.
@@ -619,12 +626,40 @@ export interface DocxIrTextRun {
  *
  * Kept as the LaTeX the author wrote rather than as a tree of fractions and
  * scripts: the conversion is a backend's, the one that writes the equation,
- * and the IR stays backend-neutral. A display equation is a paragraph holding
- * this run alone, which is how Word itself tells display math from inline.
+ * and the IR stays backend-neutral.
+ *
+ * `display` makes it display math (`m:oMathPara`): an equation on a line of
+ * its own, which must then be the only thing in its paragraph. Word draws a
+ * lone `m:oMath` as display math too, but other readers do not — LibreOffice
+ * leaves one on the left at inline size — so the element says it outright.
  */
 export interface DocxIrMathRun {
   kind: 'math';
   latex: string;
+  /** Present for display math; where the equation sits across the measure. */
+  display?: { alignment: 'left' | 'center' | 'right' };
+}
+
+/**
+ * A signature line (`o:signatureline`): a line for a digital signature, drawn
+ * inline at the one size Word gives a new line, 192 by 96 points.
+ *
+ * The fields are those of Word's Signature Setup dialog. The picture Word
+ * shows until the line is signed is not here: it is derived from the signer
+ * and their title, and drawing it is the backend's.
+ */
+export interface DocxIrSignatureLineRun {
+  kind: 'signatureLine';
+  /** Shown under the line. */
+  signer?: string;
+  /** Shown under the signer's name. */
+  signerTitle?: string;
+  /** Kept with the line, not shown. */
+  signerEmail?: string;
+  /** Absent means Word's default, which shows the date of signing. */
+  showSignDate?: boolean;
+  /** Absent means Word's default, which takes no comment from the signer. */
+  allowComments?: boolean;
 }
 
 export interface DocxIrLineBreak {
@@ -667,6 +702,12 @@ export interface DocxIrImageRun {
   altText?: string;
   /** Present when the drawing is anchored rather than inline. */
   floating?: DocxIrFloating;
+  /**
+   * The picture cannot be selected with the mouse (`noSelect` on its
+   * `a:graphicFrameLocks`), so a reader cannot drag, resize or reformat it.
+   * The one lock both Word for Windows and Word for Mac honour.
+   */
+  locked?: boolean;
 }
 
 /**
@@ -745,6 +786,11 @@ export interface DocxIrChartSeries {
 export interface DocxIrHyperlink {
   kind: 'hyperlink';
   target: DocxIrHyperlinkTarget;
+  /**
+   * The link's ScreenTip: what a reader shows when the pointer is over it.
+   * Word reads the first 260 characters.
+   */
+  tooltip?: string;
   children: DocxIrInline[];
 }
 

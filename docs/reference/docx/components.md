@@ -4,25 +4,26 @@ The complete catalog of DOCX components: what each one does, every prop it accep
 
 ## Overview
 
-| Component                                     | Category               | Children allowed                                                                                                                      |
-| --------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| [`docx`](/reference/docx/document#docx-root)  | container              | `section` only                                                                                                                        |
-| [`section`](/reference/docx/document#section) | container              | heading, paragraph, image, statistic, table, list, toc, divider, equation, highcharts, chart, visual, columns, text-box, block, group |
-| [`columns`](#columns)                         | layout                 | same as section, minus `columns` (no nesting)                                                                                         |
-| [`text-box`](#text-box)                       | layout                 | same as section — the box is a one-cell table, so it holds a table, a columns, another text-box                                       |
-| [`heading`](#heading)                         | content                | —                                                                                                                                     |
-| [`paragraph`](#paragraph)                     | content                | —                                                                                                                                     |
-| [`image`](#image)                             | content                | —                                                                                                                                     |
-| [`statistic`](#statistic)                     | content                | —                                                                                                                                     |
-| [`table`](#table)                             | content                | — (a cell's `content` is text, or a `paragraph`, `image`, `visual` or `highcharts`)                                                   |
-| [`list`](#list)                               | content                | —                                                                                                                                     |
-| [`toc`](#toc)                                 | content                | —                                                                                                                                     |
-| [`divider`](#divider)                         | content                | —                                                                                                                                     |
-| [`equation`](#equation)                       | content                | — (`docxjs` only)                                                                                                                     |
-| [`highcharts`](#highcharts)                   | content                | —                                                                                                                                     |
-| [`chart`](#chart)                             | content                | —                                                                                                                                     |
-| [`visual`](#visual)                           | content                | —                                                                                                                                     |
-| [`text-space-after`](#text-space-after)       | legacy custom (opt-in) | —                                                                                                                                     |
+| Component                                     | Category               | Children allowed                                                                                                                                      |
+| --------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`docx`](/reference/docx/document#docx-root)  | container              | `section` only                                                                                                                                        |
+| [`section`](/reference/docx/document#section) | container              | heading, paragraph, image, statistic, table, list, toc, divider, equation, signature-line, highcharts, chart, visual, columns, text-box, block, group |
+| [`columns`](#columns)                         | layout                 | same as section, minus `columns` (no nesting)                                                                                                         |
+| [`text-box`](#text-box)                       | layout                 | same as section — the box is a one-cell table, so it holds a table, a columns, another text-box                                                       |
+| [`heading`](#heading)                         | content                | —                                                                                                                                                     |
+| [`paragraph`](#paragraph)                     | content                | —                                                                                                                                                     |
+| [`image`](#image)                             | content                | —                                                                                                                                                     |
+| [`statistic`](#statistic)                     | content                | —                                                                                                                                                     |
+| [`table`](#table)                             | content                | — (a cell's `content` is text, or a `paragraph`, `image`, `visual` or `highcharts`)                                                                   |
+| [`list`](#list)                               | content                | —                                                                                                                                                     |
+| [`toc`](#toc)                                 | content                | —                                                                                                                                                     |
+| [`divider`](#divider)                         | content                | —                                                                                                                                                     |
+| [`equation`](#equation)                       | content                | — (`docxjs` only)                                                                                                                                     |
+| [`signature-line`](#signature-line)           | content                | — (`docxjs` only)                                                                                                                                     |
+| [`highcharts`](#highcharts)                   | content                | —                                                                                                                                                     |
+| [`chart`](#chart)                             | content                | —                                                                                                                                                     |
+| [`visual`](#visual)                           | content                | —                                                                                                                                                     |
+| [`text-space-after`](#text-space-after)       | legacy custom (opt-in) | —                                                                                                                                                     |
 
 Every node is `{ name, props, children? }` plus optional `id` and `enabled` fields; `enabled: false` removes the node from the render. Custom plugin components (see [API reference](/reference/api)) are allowed as children of any container.
 
@@ -46,7 +47,7 @@ Different Word constructs use different native units; json-to-office keeps each 
 
 ### Shared text features
 
-`heading` and `paragraph` text supports inline markdown (`**bold**`, `*italic*`, `***bold italic***`, `_underscore variants_`), `\n` line breaks, `[text](url)` hyperlinks (internal bookmark links when the URL starts with `#`), `[@id]` cross-references (below), and the placeholders `{PAGE}`, `{TOTAL_PAGES}`, `{DATE}`, `{DATETIME}`, `{YEAR}` and `{SEQ:name}`. Unknown placeholders are kept as literal text. `{SEQ:figure}` is a Word `SEQ` field: every occurrence of the same name counts up in document order — `Figure {SEQ:figure}.` in three captions reads Figure 1, 2, 3 — and the number is written into the field, so headless LibreOffice and the preview PDF show it without recomputing; Word recomputes it on open, so it follows a figure that moves. All text is Unicode NFC-normalized. Image and visual captions support the bold/italic subset.
+`heading` and `paragraph` text supports inline markdown (`**bold**`, `*italic*`, `***bold italic***`, `_underscore variants_`), `\n` line breaks, `[text](url)` hyperlinks (internal bookmark links when the URL starts with `#`; a title after the target, `[text](url "title")` or `[text](url 'title')`, is the ScreenTip Word shows over the link, up to 260 characters; the title is read only after a target with no space in it, so write a space in a titled target as `%20`), `[@id]` cross-references (below), and the placeholders `{PAGE}`, `{TOTAL_PAGES}`, `{DATE}`, `{DATETIME}`, `{YEAR}` and `{SEQ:name}`. Unknown placeholders are kept as literal text. `{SEQ:figure}` is a Word `SEQ` field: every occurrence of the same name counts up in document order — `Figure {SEQ:figure}.` in three captions reads Figure 1, 2, 3 — and the number is written into the field, so headless LibreOffice and the preview PDF show it without recomputing; Word recomputes it on open, so it follows a figure that moves. All text is Unicode NFC-normalized. Image and visual captions support the bold/italic subset.
 
 #### Escaping
 
@@ -194,22 +195,23 @@ The `floating` frame object: `horizontalPosition` / `verticalPosition` as `{ rel
 
 An embedded picture, with optional caption and floating (anchored) placement.
 
-| Prop               | Type                                | Required  | Default      | Description                                                                          |
-| ------------------ | ----------------------------------- | --------- | ------------ | ------------------------------------------------------------------------------------ |
-| `path`             | `string`                            | one of ⚠ | —            | File path or URL                                                                     |
-| `base64`           | `string`                            | one of ⚠ | —            | Data URI, e.g. `data:image/png;base64,...`                                           |
-| `svg`              | `string`                            | one of ⚠ | —            | Raw inline SVG markup; stays vector in Word 2016+, intrinsic size from the `viewBox` |
-| `alt`              | `string`                            | no        | —            | Accessibility text                                                                   |
-| `width`            | `number` (px, ≥ 1) \| `"%"` string  | no        | `'100%'`     | Percentages are relative to `widthRelativeTo`                                        |
-| `height`           | `number` (px) \| `"%"` string       | no        | aspect ratio |                                                                                      |
-| `widthRelativeTo`  | `'content'` \| `'page'`             | no        | `'content'`  | `content` = the width it stands in: page less margins, or its text box or column     |
-| `heightRelativeTo` | `'content'` \| `'page'`             | no        | `'content'`  |                                                                                      |
-| `alignment`        | `'left'` \| `'center'` \| `'right'` | no        | theme        | Falls back to `'center'` when the theme sets none                                    |
-| `caption`          | `string`                            | no        | —            | Supports `**bold**`, `*italic*`, `***both***`                                        |
-| `spacing`          | `{ before?, after? }` (points)      | no        | —            |                                                                                      |
-| `floating`         | floating object                     | no        | —            | Anchored placement (see below)                                                       |
-| `keepNext`         | `boolean`                           | no        | —            |                                                                                      |
-| `keepLines`        | `boolean`                           | no        | —            |                                                                                      |
+| Prop               | Type                                | Required  | Default      | Description                                                                                                                                                                                        |
+| ------------------ | ----------------------------------- | --------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`             | `string`                            | one of ⚠ | —            | File path or URL                                                                                                                                                                                   |
+| `base64`           | `string`                            | one of ⚠ | —            | Data URI, e.g. `data:image/png;base64,...`                                                                                                                                                         |
+| `svg`              | `string`                            | one of ⚠ | —            | Raw inline SVG markup; stays vector in Word 2016+, intrinsic size from the `viewBox`                                                                                                               |
+| `alt`              | `string`                            | no        | —            | Accessibility text                                                                                                                                                                                 |
+| `width`            | `number` (px, ≥ 1) \| `"%"` string  | no        | `'100%'`     | Percentages are relative to `widthRelativeTo`                                                                                                                                                      |
+| `height`           | `number` (px) \| `"%"` string       | no        | aspect ratio |                                                                                                                                                                                                    |
+| `widthRelativeTo`  | `'content'` \| `'page'`             | no        | `'content'`  | `content` = the width it stands in: page less margins, or its text box or column                                                                                                                   |
+| `heightRelativeTo` | `'content'` \| `'page'`             | no        | `'content'`  |                                                                                                                                                                                                    |
+| `alignment`        | `'left'` \| `'center'` \| `'right'` | no        | theme        | Falls back to `'center'` when the theme sets none                                                                                                                                                  |
+| `caption`          | `string`                            | no        | —            | Supports `**bold**`, `*italic*`, `***both***`                                                                                                                                                      |
+| `spacing`          | `{ before?, after? }` (points)      | no        | —            |                                                                                                                                                                                                    |
+| `floating`         | floating object                     | no        | —            | Anchored placement (see below)                                                                                                                                                                     |
+| `locked`           | `boolean`                           | no        | —            | Stop the image being selected with the mouse in Word, so it cannot be dragged, resized, rotated or reformatted: for a logo that has to stay as placed. It is still deleted with the text around it |
+| `keepNext`         | `boolean`                           | no        | —            |                                                                                                                                                                                                    |
+| `keepLines`        | `boolean`                           | no        | —            |                                                                                                                                                                                                    |
 
 ::: warning One source only
 Exactly one of `path`, `base64`, or `svg` must be set. Providing two is a semantic validation error (`mutually_exclusive`): _Image component accepts only one source... Use exactly one of "path", "base64", or "svg"._
@@ -320,7 +322,7 @@ untouched and needs no border.
 
 ## `equation`
 
-A display equation: a formula on its own line, written in LaTeX and drawn as Word's own equation (`m:oMath`) — editable in Word's equation editor, not a picture. For a formula inside a sentence, write it in the text between `\(` and `\)` ([Formulas](#formulas)).
+A display equation: a formula on its own line, written in LaTeX and drawn as Word's own display equation (`m:oMathPara`) — editable in Word's equation editor, not a picture, and set on a line of its own at full size in LibreOffice as in Word. For a formula inside a sentence, write it in the text between `\(` and `\)` ([Formulas](#formulas)).
 
 | Prop        | Type                                | Required | Default    | Description                                                |
 | ----------- | ----------------------------------- | -------- | ---------- | ---------------------------------------------------------- |
@@ -340,6 +342,46 @@ The LaTeX is converted by docx's own `latexToMath`, the function the `docxjs` re
 `\tag{1}` numbers an equation: Word 2016 and later put the number at the right margin, while LibreOffice — and so `jto_preview` — shows it after a `#`, as `#(1)`. A command the converter does not know, or an unbalanced brace, is refused by validation with `invalid_latex` (`E_INVALID_LATEX`) at `props/latex`, naming the character where it broke.
 
 Only the default `docxjs` renderer draws equations. `office-open` writes Office Math from a structure of its own and reads no LaTeX, so its schema has no `equation` and validation refuses any formula under it.
+
+## `signature-line`
+
+A line for someone to sign the document on with a digital signature: the object Word's **Insert → Signature Line** makes. It shows an X, the line, and the signer's name and title under it, at the one size Word gives a new line, 192 by 96 points. Every prop is optional; a bare `{ "name": "signature-line" }` is a line with nobody named under it.
+
+| Prop            | Type                                | Required | Default  | Description                                                           |
+| --------------- | ----------------------------------- | -------- | -------- | --------------------------------------------------------------------- |
+| `signer`        | `string`                            | no       | —        | Name of the person who is to sign, shown under the line               |
+| `signerTitle`   | `string`                            | no       | —        | Their title or role, shown under the name                             |
+| `signerEmail`   | `string`                            | no       | —        | Their email address; Word keeps it with the line and does not show it |
+| `showSignDate`  | `boolean`                           | no       | `true`   | Show the date of signing on the line once it is signed                |
+| `allowComments` | `boolean`                           | no       | `false`  | Let the signer add a comment when they sign                           |
+| `alignment`     | `'left'` \| `'center'` \| `'right'` | no       | `'left'` | Where the line sits across the measure                                |
+| `spacing`       | `{ before?, after? }` (points)      | no       | —        | Room above and below                                                  |
+
+```json
+{
+  "name": "columns",
+  "props": { "columns": 2 },
+  "children": [
+    {
+      "name": "signature-line",
+      "props": {
+        "signer": "Jane Doe",
+        "signerTitle": "Chief Executive Officer"
+      }
+    },
+    {
+      "name": "signature-line",
+      "props": { "signer": "Mario Rossi", "signerTitle": "Mobility Manager" }
+    }
+  ]
+}
+```
+
+The document is written unsigned. The signer signs it in Word for Windows with their own certificate, by double-clicking the line; Word then draws the signature on it. Word for Mac shows the line and keeps it on save, but has no command to sign it. LibreOffice, and so `jto_preview`, reads it as a signature line too. Printed, it is a place to sign by hand.
+
+The name and title under the line are part of a picture Word keeps in the document, set in Calibri: characters Calibri does not have, such as Chinese or Japanese, show as boxes until the line is signed. Every line gets an id derived from its place in the document, so the same document is the same bytes on every render.
+
+Only the default `docxjs` renderer draws signature lines. `office-open` has none, so its schema has no `signature-line` and validation refuses the component under it (`unsupported_renderer_feature`).
 
 ## `table`
 
@@ -942,13 +984,46 @@ The marker renders as a superscript reference; Word numbers the notes and places
 
 **Note**
 
-| Field  | Type             | Required | Description                                               |
-| ------ | ---------------- | -------- | --------------------------------------------------------- |
-| `id`   | `string` (min 1) | **yes**  | Referenced from the text as `[^id]`; no whitespace or `]` |
-| `text` | `string` (min 1) | **yes**  | Body; newlines split it into separate paragraphs          |
+| Field   | Type             | Required | Description                                                                                                         |
+| ------- | ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
+| `id`    | `string` (min 1) | **yes**  | Referenced from the text as `[^id]`; no whitespace or `]`                                                           |
+| `text`  | `string` (min 1) | **yes**  | Body; newlines split it into separate paragraphs                                                                    |
+| `table` | table props      | no       | Endnotes only. A table under the note's text: the props of the [`table`](#table) component, with cells of text only |
+
+An endnote can carry the figures behind a claim as a table under its text:
+
+```json
+{
+  "name": "paragraph",
+  "props": {
+    "text": "The method is unchanged[^m].",
+    "endnotes": [
+      {
+        "id": "m",
+        "text": "Survey waves:",
+        "table": {
+          "columns": [
+            {
+              "header": { "content": "Wave" },
+              "cells": [{ "content": "First" }, { "content": "Second" }]
+            },
+            {
+              "header": { "content": "Answers" },
+              "cells": [{ "content": "1,204" }, { "content": "1,377" }]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+The table takes everything the `table` component does — column widths, borders, cell defaults, the theme's `componentDefaults.table` — except in its cells, which hold text: no component, comment or revision, since a component could declare notes of its own and a note cannot hold a note. Its rows take no `revision` either, so `rows[]` keeps `cantSplit` and `tableHeader` only. It is as wide as the text its note belongs to, and comes after the note's text, whose first paragraph carries the note's number.
 
 Rules worth knowing:
 
+- **A table goes in an endnote, never a footnote.** Word lays a table out in a footnote, but LibreOffice — which draws `jto_preview` and the PDF — sets every row of it on the same line. `footnotes` therefore has no `table`, and validation refuses one there.
 - **`[^id]` is only syntax where notes are declared.** A paragraph with neither `footnotes` nor `endnotes` renders `[^a-z]+` exactly as written, so regexes and character classes in prose are safe.
 - **An id is resolved against `footnotes` first, then `endnotes`.** Declaring the same id twice — in one array or across both — logs a warning and uses the first declaration, so the outcome does not depend on authoring order.
 - **Notes and `revision` do not combine, and the pair is rejected at validation.** Tracked-change text renders literally, so a marker inside it cannot resolve — and `docx` offers no way to place a footnote reference inside `w:ins`/`w:del` at all. Put the notes on a paragraph without a revision. (Callers that disable validation get a warning naming the notes that will be dropped.)

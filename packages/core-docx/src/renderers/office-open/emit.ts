@@ -397,6 +397,7 @@ export function inlineChildren(
             ...(child.target.kind === 'bookmark'
               ? { anchor: child.target.anchor }
               : { url: child.target.url }),
+            ...(child.tooltip ? { tooltip: child.tooltip } : {}),
             children: inlineChildren(child.children, ctx),
           },
         });
@@ -445,6 +446,12 @@ export function inlineChildren(
         // equation before it gets here (`index.ts`).
         throw new Error(
           'The office-open renderer cannot write an equation; render with docxjs.'
+        );
+
+      case 'signatureLine':
+        // Undeclared capability, as `math` above.
+        throw new Error(
+          'The office-open renderer cannot write a signature line; render with docxjs.'
         );
 
       default:
@@ -609,6 +616,11 @@ function pictureOptions(
     // counter. `name` stays empty, which is what the backend falls back to.
     altText: { id: String(ctx.nextDrawingId()), name: '' },
     ...(image.floating ? { floating: floatingOptions(image.floating) } : {}),
+    // `noChangeAspect` is what the backend writes when no locks are stated;
+    // naming any replaces that, so it is restated beside `noSelect`.
+    ...(image.locked
+      ? { graphicFrameLocks: { noChangeAspect: true, noSelect: true } }
+      : {}),
     // No `description` or `title`: no DOCX this pipeline has produced carries
     // `wp:docPr` alt text, and the compiler warns so the gap is visible rather
     // than silent.

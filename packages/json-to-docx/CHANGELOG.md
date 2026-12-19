@@ -1,5 +1,20 @@
 # @json-to-office/json-to-docx
 
+## 7.11.0
+
+### Patch Changes
+
+- 8ab14c6: Bump docx to 9.18.0. A link in a header or footer shown on several kinds of page gets its relationship in each of them, a picture inside a link to a bookmark leads there, and U+FFFE and U+FFFF, which XML does not allow, are left out of the text.
+- Updated dependencies [8ab14c6]
+- Updated dependencies [fb3d846]
+- Updated dependencies [f8e10fb]
+- Updated dependencies [89d78a2]
+- Updated dependencies [4e190ba]
+- Updated dependencies [45b199f]
+- Updated dependencies [24ec024]
+  - @json-to-office/core-docx@7.11.0
+  - @json-to-office/shared-docx@7.11.0
+
 ## 7.10.6
 
 ### Patch Changes

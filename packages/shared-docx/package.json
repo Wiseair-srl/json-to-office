@@ -1,6 +1,6 @@
 {
   "name": "@json-to-office/shared-docx",
-  "version": "7.10.5",
+  "version": "7.11.0",
   "description": "DOCX-specific schemas, component registry and validation",
   "type": "module",
   "main": "dist/index.js",
@@ -43,7 +43,7 @@
   "dependencies": {
     "@json-to-office/shared": "workspace:^",
     "@sinclair/typebox": "0.34.38",
-    "docx": "9.16.2"
+    "docx": "9.18.0"
   },
   "devDependencies": {
     "@types/node": "22.20.2",

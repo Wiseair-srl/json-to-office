@@ -1,6 +1,6 @@
 {
   "name": "@json-to-office/json-to-docx",
-  "version": "7.10.6",
+  "version": "7.11.0",
   "description": "Professional .docx document generation from JSON - Public API package",
   "type": "module",
   "main": "dist/index.cjs",
@@ -42,7 +42,7 @@
     "@json-to-office/shared-docx": "workspace:^"
   },
   "peerDependencies": {
-    "docx": "9.16.2"
+    "docx": "9.18.0"
   },
   "devDependencies": {
     "@types/node": "22.20.2",

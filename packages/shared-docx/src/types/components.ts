@@ -23,6 +23,7 @@ import type {
   TocPropsSchema,
   DividerPropsSchema,
   EquationPropsSchema,
+  SignatureLinePropsSchema,
 } from '../schemas/components';
 
 import type { TextSpaceAfterPropsSchema } from '../schemas/custom-components';
@@ -242,6 +243,17 @@ export interface EquationComponent {
   props: Static<typeof EquationPropsSchema>;
 }
 
+/**
+ * Signature line component with literal name discriminator
+ */
+export interface SignatureLineComponent {
+  name: 'signature-line';
+  id?: string;
+  /** When false, this component is filtered out and not rendered. Defaults to true */
+  enabled?: boolean;
+  props?: Static<typeof SignatureLinePropsSchema>;
+}
+
 // ============================================================================
 // Specific Custom Component Types
 // ============================================================================
@@ -282,7 +294,8 @@ export type StandardComponentDefinition =
   | ListComponent
   | TocComponent
   | DividerComponent
-  | EquationComponent;
+  | EquationComponent
+  | SignatureLineComponent;
 
 /**
  * Array of all standard component names.
@@ -300,6 +313,7 @@ export const STANDARD_COMPONENTS = [
   'paragraph',
   'docx',
   'section',
+  'signature-line',
   'statistic',
   'table',
   'text-box',
@@ -429,6 +443,12 @@ export function isEquationComponent(
   component: ComponentDefinition
 ): component is EquationComponent {
   return component.name === 'equation';
+}
+
+export function isSignatureLineComponent(
+  component: ComponentDefinition
+): component is SignatureLineComponent {
+  return component.name === 'signature-line';
 }
 
 export function isTocComponent(

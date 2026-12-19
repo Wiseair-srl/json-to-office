@@ -96,6 +96,12 @@ export const ImagePropsSchema = Type.Object(
     ),
     spacing: Type.Optional(SpacingSchema),
     floating: Type.Optional(FloatingPropertiesSchema),
+    locked: Type.Optional(
+      Type.Boolean({
+        description:
+          'Stop the image being selected with the mouse in Word, so it cannot be dragged, resized, rotated or reformatted: for a logo that has to stay as placed. It is still deleted with the text around it.',
+      })
+    ),
     keepNext: Type.Optional(
       Type.Boolean({
         description: 'Keep paragraph with next paragraph on same page',
