@@ -81,10 +81,18 @@ export function escapeInline(text: string): string {
 /** Keys the mini-language writes as decorators, not as attributes. */
 const DECORATOR_KEYS: ReadonlySet<RunKey> = new Set(['bold', 'italic']);
 
-function quoteValue(value: string): string {
-  return /[\s"']/.test(value) || value === ''
-    ? `"${value.replace(/"/g, "'")}"`
-    : value;
+/**
+ * A value as the attribute block reads it back, or nothing when it cannot be
+ * written. The block is unescaped before it is tokenised, so metacharacters
+ * are escaped as in text; a quoted value cannot hold its own quote, so a
+ * value with both kinds of quote has no spelling.
+ */
+function attributeValue(value: string): string | undefined {
+  const escaped = escapeInline(value);
+  if (value !== '' && !/[\s"']/.test(value)) return escaped;
+  if (!value.includes('"')) return `"${escaped}"`;
+  if (!value.includes("'")) return `'${escaped}'`;
+  return undefined;
 }
 
 /**
@@ -119,7 +127,9 @@ export function spanAttributes(
     out.push(`size=${formatting.sizeHalfPoints / 2}`);
   }
   if (has('fontFamily') && formatting.fontFamily) {
-    out.push(`font=${quoteValue(formatting.fontFamily)}`);
+    const value = attributeValue(formatting.fontFamily);
+    if (value !== undefined) out.push(`font=${value}`);
+    else onLoss(`the font ${formatting.fontFamily}`);
   }
   if (has('underline')) {
     const type = isOn('underline', formatting)
@@ -165,6 +175,11 @@ interface Piece {
   styleId?: string;
 }
 
+interface TokenScope {
+  readonly fieldsAsText: boolean;
+  sawContent: boolean;
+}
+
 type Token =
   | { kind: 'piece'; piece: Piece }
   | { kind: 'raw'; text: string }
@@ -189,7 +204,10 @@ class InlineWriter {
   constructor(private readonly ctx: InlineWriterContext) {}
 
   write(nodes: readonly DocxIrInline[]): string {
-    const tokens = this.tokens(nodes, true);
+    const tokens = this.tokens(nodes, {
+      fieldsAsText: this.fieldsAsText(nodes),
+      sawContent: false,
+    });
     // A text with a placeholder takes the parser's placeholder path, where
     // links and notes are not read; that is decided by the tokens, so it is
     // settled before anything is written.
@@ -218,11 +236,15 @@ class InlineWriter {
     return fields && others;
   }
 
-  private tokens(nodes: readonly DocxIrInline[], top: boolean): Token[] {
+  /**
+   * `scope` is shared with the children of a link or an insertion: whether
+   * fields are written as text is decided once for the whole paragraph, and
+   * text met inside a child counts before a break that follows it.
+   */
+  private tokens(nodes: readonly DocxIrInline[], scope: TokenScope): Token[] {
     const { ctx } = this;
     const out: Token[] = [];
-    const fieldsAsText = top ? this.fieldsAsText(nodes) : false;
-    let sawContent = false;
+    const { fieldsAsText } = scope;
     let revisionNoted = false;
 
     const piece = (
@@ -239,7 +261,7 @@ class InlineWriter {
           ...(styleId ? { styleId } : {}),
         },
       });
-      sawContent = true;
+      scope.sawContent = true;
     };
 
     for (const node of nodes) {
@@ -249,20 +271,20 @@ class InlineWriter {
           break;
         case 'tab':
           out.push({ kind: 'raw', text: '\t' });
-          sawContent = true;
+          scope.sawContent = true;
           break;
         case 'lineBreak':
           out.push({ kind: 'raw', text: '\n' });
-          sawContent = true;
+          scope.sawContent = true;
           break;
         case 'pageBreak':
-          ctx.onBreak?.('page', !sawContent);
+          ctx.onBreak?.('page', !scope.sawContent);
           break;
         case 'columnBreak':
-          ctx.onBreak?.('column', !sawContent);
+          ctx.onBreak?.('column', !scope.sawContent);
           break;
         case 'hyperlink': {
-          const children = this.tokens(node.children, false);
+          const children = this.tokens(node.children, scope);
           if (!ctx.links) {
             out.push(...children);
             break;
@@ -280,7 +302,7 @@ class InlineWriter {
             ),
             children,
           });
-          sawContent = true;
+          scope.sawContent = true;
           break;
         }
         case 'field': {
@@ -306,7 +328,7 @@ class InlineWriter {
             }
             piece(node.cachedText ?? '', node.formatting);
           }
-          sawContent = true;
+          scope.sawContent = true;
           break;
         }
         case 'noteReference': {
@@ -323,7 +345,7 @@ class InlineWriter {
             ctx.onLoss('equation', 'an equation where inline math is not read');
             piece(node.latex, undefined);
           }
-          sawContent = true;
+          scope.sawContent = true;
           break;
         case 'revision':
           if (!revisionNoted) {
@@ -334,7 +356,7 @@ class InlineWriter {
             revisionNoted = true;
           }
           if (node.type === 'insert') {
-            out.push(...this.tokens(node.children, false));
+            out.push(...this.tokens(node.children, scope));
           }
           break;
         case 'bookmarkStart':
@@ -466,8 +488,8 @@ export function crossReferenceFor(
   const stated = new Set<CrossReferenceField['format']>();
   for (const flag of switches) {
     if (flag === '\\h') continue;
+    if (!Object.hasOwn(REFERENCE_FORMAT, flag)) return undefined;
     const known = REFERENCE_FORMAT[flag];
-    if (!known) return undefined;
     stated.add(known);
   }
   if (stated.size > 1) return undefined;
@@ -476,19 +498,39 @@ export function crossReferenceFor(
 
 /** The `{NAME}` placeholder a field instruction is the output of, if any. */
 export function placeholderFor(instruction: string): string | undefined {
-  const [name, argument] = instruction.trim().split(/\s+/);
+  const [name, argument, ...switches] = instruction.trim().split(/\s+/);
   switch (name?.toUpperCase()) {
     case 'PAGE':
       return 'PAGE';
     case 'NUMPAGES':
       return 'TOTAL_PAGES';
     case 'SEQ':
-      return argument && /^[\w-]+$/.test(argument)
+      // `{SEQ:name}` counts in Arabic numerals and nothing more: a reset
+      // (`\r 5`), a repeat (`\c`), a hidden or other-format result says
+      // what the placeholder cannot, so its cached text is kept instead.
+      return argument &&
+        /^[\w-]+$/.test(argument) &&
+        representableSeqSwitches(switches)
         ? `SEQ:${argument}`
         : undefined;
     default:
       return undefined;
   }
+}
+
+/**
+ * Whether a SEQ's switches only restate what `{SEQ:name}` does: `\n` (the
+ * next number, the default) and `\* ARABIC` / `\* MERGEFORMAT`.
+ */
+function representableSeqSwitches(switches: readonly string[]): boolean {
+  for (let at = 0; at < switches.length; at += 1) {
+    if (switches[at] === '\\n') continue;
+    if (switches[at] !== '\\*') return false;
+    at += 1;
+    const format = switches[at]?.toUpperCase();
+    if (format !== 'ARABIC' && format !== 'MERGEFORMAT') return false;
+  }
+  return true;
 }
 
 /** Write inline nodes as one string of the inline mini-language. */

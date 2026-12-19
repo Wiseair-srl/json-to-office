@@ -3,8 +3,9 @@
  *
  * Only what the IR describes is read: one chart type, its series as cached
  * values, a title, a legend and two axis titles. A chart the IR cannot hold
- * (a combination of types, a surface, a stock chart) returns nothing, and
- * the caller treats it like any other drawn object it was not given.
+ * (a combination of types, a surface, a stock chart, a stacked chart, bubble
+ * sizes) returns nothing, and the caller treats it like any other drawn
+ * object it was not given.
  */
 
 import type {
@@ -102,6 +103,13 @@ export function readChart(
     chartType = child(plot, 'c:barDir')?.attrs.val === 'bar' ? 'bar' : 'column';
   }
   if (!chartType) return undefined;
+  // The IR has no grouping: every bar is clustered and every line or area
+  // standard. A stacked chart drawn that way would show other totals, so it
+  // is left to the caller's fallback rather than imported as another chart.
+  const grouping = child(plot, 'c:grouping')?.attrs.val;
+  if (grouping === 'stacked' || grouping === 'percentStacked') {
+    return undefined;
+  }
 
   const series: DocxIrChartSeries[] = [];
   const colors: string[] = [];
@@ -120,6 +128,10 @@ export function readChart(
     }
     const values = cached.map(Number);
     if (values.some((value) => !Number.isFinite(value))) return undefined;
+    // Nor has it bubble sizes: a bubble chart's third dimension would be
+    // dropped without a word, so it too goes to the fallback.
+    const sizes = points(child(ser, 'c:bubbleSize'));
+    if (!sizes || sizes.length > 0) return undefined;
     const name = points(child(ser, 'c:tx'))?.[0];
     series.push({
       ...(name ? { name } : {}),

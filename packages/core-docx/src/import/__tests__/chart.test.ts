@@ -45,3 +45,44 @@ describe('readChart cached points', () => {
     expect(line(cache(pt(0, '1') + pt(1, '') + pt(2, '3'), 3))).toBeUndefined();
   });
 });
+
+describe('readChart what the IR cannot hold', () => {
+  const values = cache(pt(0, '1') + pt(1, '2'), 2);
+  const bar = (grouping: string): ReturnType<typeof readChart> =>
+    readChart(
+      parseXml(
+        `<c:chartSpace xmlns:c="${C}"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>${grouping}<c:ser><c:val>${values}</c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`
+      ),
+      size
+    );
+
+  it('imports a clustered column chart', () => {
+    expect(bar('')?.chartType).toBe('column');
+    expect(bar('<c:grouping val="clustered"/>')?.chartType).toBe('column');
+  });
+
+  it('leaves a stacked chart to the fallback', () => {
+    expect(bar('<c:grouping val="stacked"/>')).toBeUndefined();
+    expect(bar('<c:grouping val="percentStacked"/>')).toBeUndefined();
+    expect(
+      readChart(
+        parseXml(
+          `<c:chartSpace xmlns:c="${C}"><c:chart><c:plotArea><c:areaChart><c:grouping val="stacked"/><c:ser><c:val>${values}</c:val></c:ser></c:areaChart></c:plotArea></c:chart></c:chartSpace>`
+        ),
+        size
+      )
+    ).toBeUndefined();
+  });
+
+  it('leaves a bubble chart with sizes to the fallback', () => {
+    const bubble = (extra: string): ReturnType<typeof readChart> =>
+      readChart(
+        parseXml(
+          `<c:chartSpace xmlns:c="${C}"><c:chart><c:plotArea><c:bubbleChart><c:ser><c:xVal>${values}</c:xVal><c:yVal>${values}</c:yVal>${extra}</c:ser></c:bubbleChart></c:plotArea></c:chart></c:chartSpace>`
+        ),
+        size
+      );
+    expect(bubble('')?.chartType).toBe('bubble');
+    expect(bubble(`<c:bubbleSize>${values}</c:bubbleSize>`)).toBeUndefined();
+  });
+});

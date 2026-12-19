@@ -96,7 +96,31 @@ export function scanSpans(
     return at;
   };
 
+  // Every bracket's partner, found in one pass, so text with many unbalanced
+  // `[` is not rescanned to its end once per bracket. A `[` the pass never
+  // lands on (reachable only through an odd opaque range) falls back to a scan.
+  const partner = new Map<number, number>();
+  {
+    const open: number[] = [];
+    for (let at = 0; at < text.length; ) {
+      const next = skip(at);
+      if (next !== at) {
+        at = next;
+        continue;
+      }
+      if (text[at] === '[') {
+        open.push(at);
+        partner.set(at, -1);
+      } else if (text[at] === ']' && open.length > 0) {
+        partner.set(open.pop()!, at);
+      }
+      at += 1;
+    }
+  }
+
   const closingBracket = (open: number): number => {
+    const known = partner.get(open);
+    if (known !== undefined) return known;
     let depth = 0;
     for (let at = open; at < text.length; ) {
       const next = skip(at);
@@ -423,7 +447,16 @@ export function inlineSpanErrors(
         resolveColor: (value) =>
           /^[a-zA-Z][a-zA-Z0-9]*$/.test(value) ? '000000' : undefined,
       });
-      if (scanSpans(span.inner).length > 0) {
+      // The formulas inside the span stay opaque to the inner scan too.
+      const innerStart = span.start + 1;
+      const innerOpaque = opaque
+        .filter(
+          (range) =>
+            range.index >= innerStart &&
+            range.index < innerStart + span.inner.length
+        )
+        .map((range) => ({ ...range, index: range.index - innerStart }));
+      if (scanSpans(span.inner, innerOpaque).length > 0) {
         throw new InlineSpanError(
           'A span cannot hold another span; write adjacent spans instead',
           span.raw

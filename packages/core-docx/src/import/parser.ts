@@ -182,13 +182,18 @@ class Parser {
     const stylesRoot = partOf('styles')
       ? this.pkg.xml(partOf('styles')!)
       : undefined;
-    const styles = this.readStyles(stylesRoot);
+    const styles = this.inPart(partOf('styles') ?? '', () =>
+      this.readStyles(stylesRoot)
+    );
     const numbering = this.readNumbering(partOf('numbering'));
 
     const root = this.pkg.xml(main);
     const body = child(root, 'w:body');
     if (!root || !body) {
-      throw new Error('The main document part has no w:body.');
+      throw new DocxImportError(
+        'E_IMPORT_MALFORMED',
+        'The main document part has no w:body.'
+      );
     }
 
     const sections = this.inPart(main, () => this.readSections(body));
@@ -331,8 +336,11 @@ class Parser {
       readRunProperties(descend(defaults, 'w:rPrDefault', 'w:rPr'), this.fonts)
         .formatting ?? {};
     const paragraphDefaults =
-      readParagraphProperties(descend(defaults, 'w:pPrDefault', 'w:pPr'))
-        .formatting ?? {};
+      readParagraphProperties(descend(defaults, 'w:pPrDefault', 'w:pPr'), () =>
+        this.note('art-border', {
+          detail: 'paragraph defaults (w:docDefaults)',
+        })
+      ).formatting ?? {};
 
     const paragraph: DocxIrParagraphStyle[] = [];
     const character: DocxIrCharacterStyle[] = [];
@@ -366,7 +374,9 @@ class Parser {
       ).formatting;
 
       if (type === 'paragraph') {
-        const read = readParagraphProperties(child(style, 'w:pPr'));
+        const read = readParagraphProperties(child(style, 'w:pPr'), () =>
+          this.note('art-border', { detail: `style ${id}` })
+        );
         if (basedOn) this.styleBasedOn.set(id, basedOn);
         if (read.numbering) {
           const ilvl = int(
@@ -402,7 +412,9 @@ class Parser {
       } else if (type === 'table') {
         const tblPr = child(style, 'w:tblPr');
         const margins = this.readCellMargins(child(tblPr, 'w:tblCellMar'));
-        const borders = readBorders(child(tblPr, 'w:tblBorders'));
+        const borders = readBorders(child(tblPr, 'w:tblBorders'), () =>
+          this.note('art-border', { detail: `table style ${id}` })
+        );
         const shading = readShading(descend(style, 'w:tcPr', 'w:shd'));
         this.tableStyles.set(id, {
           id,
@@ -945,7 +957,7 @@ class Parser {
       const node = nodes[at];
       if (node.name !== 'w:p') break;
       lastIndex = at;
-      const entry = this.tocEntry(node);
+      const entry = this.tocEntry(node, depth);
       if (entry) entries.push(entry);
       for (const char of descendants(node, 'w:fldChar')) {
         const type = char.attrs['w:fldCharType'];
@@ -996,14 +1008,18 @@ class Parser {
   }
 
   /** One cached TOC entry: the text before the tab that leads to the page. */
-  private tocEntry(paragraph: XmlElement): DocxIrTocEntry | undefined {
+  private tocEntry(
+    paragraph: XmlElement,
+    /** How many fields are already open where the paragraph starts. */
+    outerDepth = 0
+  ): DocxIrTocEntry | undefined {
     const styleId = val(descend(paragraph, 'w:pPr', 'w:pStyle')) ?? '';
     const name = this.styleNames.get(styleId) ?? styleId;
     const level = Number(
       /toc\s*(\d)/i.exec(name)?.[1] ?? /(\d)$/.exec(styleId)?.[1] ?? 1
     );
     let text = '';
-    let depth = 0;
+    let depth = outerDepth;
     let done = false;
     const walk = (element: XmlElement): void => {
       for (const node of element.children) {
@@ -1346,11 +1362,26 @@ class Parser {
           text('\u00AD');
           break;
         case 'w:sym': {
-          const code = Number.parseInt(node.attrs['w:char'] ?? '', 16);
-          if (Number.isFinite(code) && code > 0) {
-            this.note('symbol', { detail: node.attrs['w:font'] });
-            // Symbol fonts map their glyphs into the private use area.
-            text(String.fromCodePoint(code >= 0xf000 ? code - 0xf000 : code));
+          const raw = node.attrs['w:char'] ?? '';
+          const code = /^[0-9A-Fa-f]{1,8}$/.test(raw)
+            ? Number.parseInt(raw, 16)
+            : NaN;
+          // Symbol fonts map their glyphs into the private use area.
+          const point = code >= 0xf000 ? code - 0xf000 : code;
+          const font = node.attrs['w:font'];
+          if (
+            point > 0 &&
+            point <= 0x10ffff &&
+            !(point >= 0xd800 && point <= 0xdfff)
+          ) {
+            this.note('symbol', { detail: font });
+            text(String.fromCodePoint(point));
+          } else if (raw) {
+            this.note('symbol', {
+              detail: [font, `unusable character code "${raw}": dropped`]
+                .filter(Boolean)
+                .join('; '),
+            });
           }
           break;
         }
@@ -1621,12 +1652,13 @@ class Parser {
     return out;
   }
 
-  private pushDrawing(drawing: XmlElement, state: InlineState): void {
+  /** Reads a `w:drawing`; true when it put something in the IR. */
+  private pushDrawing(drawing: XmlElement, state: InlineState): boolean {
     const frame = child(drawing, 'wp:inline') ?? child(drawing, 'wp:anchor');
-    if (!frame) return;
+    if (!frame) return false;
     const extent = child(frame, 'wp:extent');
-    const widthEmu = Math.max(0, Math.round(Number(extent?.attrs.cx ?? 0)));
-    const heightEmu = Math.max(0, Math.round(Number(extent?.attrs.cy ?? 0)));
+    const widthEmu = this.dimension(extent?.attrs.cx, 'wp:extent cx');
+    const heightEmu = this.dimension(extent?.attrs.cy, 'wp:extent cy');
     const docPr = child(frame, 'wp:docPr');
     const altText = docPr?.attrs.descr || docPr?.attrs.title || undefined;
     const floating =
@@ -1648,8 +1680,9 @@ class Parser {
           ...(altText ? { altText } : {}),
           ...(floating ? { floating } : {}),
         });
+        return true;
       }
-      return;
+      return false;
     }
 
     const shape = child(data, 'wps:wsp');
@@ -1697,7 +1730,7 @@ class Parser {
         ...(Object.keys(insets).length > 0 ? { insetsEmu: insets } : {}),
         ...(floating ? { floating } : {}),
       });
-      return;
+      return true;
     }
 
     const chartRel = this.pkg.rel(
@@ -1713,7 +1746,7 @@ class Parser {
           ...(altText ? { altText } : {}),
           ...(floating ? { floating } : {}),
         });
-        return;
+        return true;
       }
     }
 
@@ -1744,7 +1777,25 @@ class Parser {
         ...(altText ? { altText } : {}),
         ...(floating ? { floating } : {}),
       });
+      return true;
     }
+    return false;
+  }
+
+  /**
+   * A drawing dimension in EMU. Absent is 0, the IR's "no size given"; a
+   * value that is not a number is read the same way, and recorded as lost.
+   */
+  private dimension(raw: string | number | undefined, what: string): number {
+    if (raw === undefined || raw === '') return 0;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      this.note('unknown-element', {
+        detail: `malformed drawing size (${what} "${raw}"): ignored`,
+      });
+      return 0;
+    }
+    return Math.max(0, Math.round(value));
   }
 
   /** A length from a VML `style` attribute, in EMU. */
@@ -1769,8 +1820,14 @@ class Parser {
     const shape =
       descendants(holder, 'v:shape')[0] ?? descendants(holder, 'v:rect')[0];
     const style = shape?.attrs.style ?? '';
-    const widthEmu = this.vmlLength(style, 'width') ?? 0;
-    const heightEmu = this.vmlLength(style, 'height') ?? 0;
+    const widthEmu = this.dimension(
+      this.vmlLength(style, 'width'),
+      'VML width'
+    );
+    const heightEmu = this.dimension(
+      this.vmlLength(style, 'height'),
+      'VML height'
+    );
     const data = descendants(holder, 'v:imagedata')[0];
     const rel = this.pkg.rel(this.part, data?.attrs['r:id']);
     const resourceId =
@@ -1823,14 +1880,25 @@ class Parser {
       (child(data, 'pic:pic') ||
         (child(data, 'wps:wsp') &&
           descendants(data, 'w:txbxContent').length > 0));
-    if (drawing && understood) {
-      this.pushDrawing(drawing, state);
-      return;
-    }
     const picture = fallback
       ? child(fallback, 'w:pict') ?? child(fallback, 'w:object')
       : undefined;
-    if (picture && descendants(picture, 'v:imagedata').length > 0) {
+    const preview = picture && descendants(picture, 'v:imagedata').length > 0;
+    if (drawing && understood) {
+      const recorded = this.findings.list.length;
+      if (this.pushDrawing(drawing, state)) return;
+      // A picture with no usable image of its own: the legacy preview may
+      // still carry one.
+      if (preview && picture) {
+        this.pushVml(picture, state);
+      } else if (this.findings.list.length === recorded) {
+        this.note('unsupported-image', {
+          detail: 'the picture carries no embedded image',
+        });
+      }
+      return;
+    }
+    if (preview && picture) {
       this.pushVml(picture, state);
       return;
     }
@@ -1897,19 +1965,19 @@ class Parser {
       'w:gridCol'
     ).map((column) => Math.max(0, int(column, 'w:w') ?? 0));
     const tblW = child(tblPr, 'w:tblW');
-    const widthValue = int(tblW, 'w:w') ?? 0;
     const widthType = tblW?.attrs['w:type'];
+    const rawWidth = tblW?.attrs['w:w']?.trim() ?? '';
+    // A percentage is in fiftieths of a percent, unless written with a `%`.
+    const widthValue = /%$/.test(rawWidth)
+      ? widthType === 'pct'
+        ? Number(rawWidth.slice(0, -1)) * 50
+        : 0
+      : int(tblW, 'w:w') ?? 0;
     const width: DocxIrTable['width'] =
       widthType === 'dxa' && widthValue > 0
         ? { kind: 'twips', value: widthValue }
         : widthType === 'pct' && widthValue > 0
-          ? // Fiftieths of a percent, unless written with a `%` sign.
-            {
-              kind: 'percent',
-              value: /%$/.test(tblW?.attrs['w:w'] ?? '')
-                ? Number.parseFloat(tblW!.attrs['w:w'])
-                : widthValue / 50,
-            }
+          ? { kind: 'percent', value: widthValue / 50 }
           : { kind: 'auto' };
 
     const ownBorders = readBorders(child(tblPr, 'w:tblBorders'), () =>
@@ -2012,7 +2080,10 @@ class Parser {
       columnGrid: { unit: 'twips', values: grid },
       width,
       layout:
-        val(child(tblPr, 'w:tblLayout')) === 'fixed' ? 'fixed' : 'autofit',
+        (child(tblPr, 'w:tblLayout')?.attrs['w:type'] ??
+          val(child(tblPr, 'w:tblLayout'))) === 'fixed'
+          ? 'fixed'
+          : 'autofit',
       ...(borders && Object.keys(borders).length > 0 ? { borders } : {}),
       ...(alignment === 'center' ||
       alignment === 'right' ||

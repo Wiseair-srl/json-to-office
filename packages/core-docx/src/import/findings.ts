@@ -65,8 +65,8 @@ const DECISIONS = {
 
   // IR constructs the authoring schema has no prop for.
   'paragraph-border': [
-    'approximate',
-    'Paragraph border: moved to a named style',
+    'drop',
+    'Paragraph border the component has no prop for',
   ],
   'paragraph-shading': ['drop', 'Paragraph shading'],
   'table-cell-merge': [

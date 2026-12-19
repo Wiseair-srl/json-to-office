@@ -82,8 +82,35 @@ export interface BlockOrigin {
   irIds: string[];
 }
 
-/** Brackets a cross-reference's stand-in; never part of a document's text. */
-const REFERENCE_MARK = '\uE000';
+/**
+ * A private-use character no string of the file holds, to bracket a
+ * cross-reference's stand-in with: a literal one in the source text can then
+ * never be read as a stand-in.
+ */
+function unusedPrivateUseCharacter(ir: DocxIR): string {
+  const used = new Set<number>();
+  const seen = new Set<object>();
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      for (const match of value.matchAll(/[\uE000-\uF8FF]/g)) {
+        used.add(match[0].charCodeAt(0));
+      }
+      return;
+    }
+    if (!value || typeof value !== 'object' || seen.has(value)) return;
+    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return;
+    seen.add(value);
+    for (const entry of Array.isArray(value) ? value : Object.values(value)) {
+      visit(entry);
+    }
+  };
+  visit(ir);
+  for (let code = 0xe000; code <= 0xf8ff; code += 1) {
+    if (!used.has(code)) return String.fromCharCode(code);
+  }
+  // Every private-use character in use: none is left to tell apart.
+  return '\uE000';
+}
 
 const points = (twips: number): number => Math.round(twips * 5) / 100;
 const pixels = (emu: number): number => Math.round((emu / 9525) * 100) / 100;
@@ -233,9 +260,13 @@ function columnsProps(
   columns: NonNullable<DocxIrSection['properties']['columns']>
 ): Record<string, any> {
   const widths = columns.widths ?? [];
+  // One gap stands for all only when every gap is the same; the last
+  // column's space is after the last column, where nothing follows.
+  const gaps = widths.slice(0, -1).map((entry) => entry.spaceTwips ?? 0);
   const even =
     widths.length === 0 ||
-    widths.every((entry) => entry.widthTwips === widths[0].widthTwips);
+    (widths.every((entry) => entry.widthTwips === widths[0].widthTwips) &&
+      gaps.every((gap) => gap === gaps[0]));
   if (!even) {
     return {
       columns: widths.map((entry) => ({
@@ -295,6 +326,8 @@ export class Decompiler {
    * only known once its target has been written, and the target may come
    * later, so the text carries a stand-in until the whole document is there.
    */
+  /** Brackets a cross-reference's stand-in, see `unusedPrivateUseCharacter`. */
+  private readonly referenceMark: string;
   private readonly references: Array<{
     reference: CrossReferenceField;
     cachedText: string;
@@ -311,6 +344,7 @@ export class Decompiler {
     private readonly derived: DerivedTheme,
     private readonly findings: ImportFindings
   ) {
+    this.referenceMark = unusedPrivateUseCharacter(ir);
     const collect = (nodes: readonly DocxIrInline[]): void => {
       for (const node of nodes) {
         if (node.kind === 'hyperlink') {
@@ -322,6 +356,8 @@ export class Decompiler {
           const reference = crossReferenceFor(node.instruction);
           if (reference) this.linkTargets.add(reference.id);
         } else if (node.kind === 'revision') collect(node.children);
+        // A text box's paragraphs are written too, and may hold a REF.
+        else if (node.kind === 'shape') blocks(node.children);
       }
     };
     const blocks = (list: readonly DocxIrBlock[]): void => {
@@ -334,7 +370,12 @@ export class Decompiler {
         }
       }
     };
-    for (const section of ir.sections) blocks(section.children);
+    for (const section of ir.sections) {
+      blocks(section.children);
+      // Only the default header and footer are written (see `chrome`).
+      if (section.headers?.default) blocks(section.headers.default.children);
+      if (section.footers?.default) blocks(section.footers.default.children);
+    }
   }
 
   private lose(
@@ -539,7 +580,8 @@ export class Decompiler {
     };
     declare(root);
 
-    const pattern = new RegExp(`${REFERENCE_MARK}(\\d+)${REFERENCE_MARK}`, 'g');
+    const mark = this.referenceMark;
+    const pattern = new RegExp(`${mark}(\\d+)${mark}`, 'g');
     const settle = (value: unknown, literal: boolean): unknown => {
       if (typeof value === 'string') {
         return value.replace(pattern, (mark: string, index: string) => {
@@ -921,7 +963,8 @@ export class Decompiler {
       onBookmark: (name) => result.bookmarks.push(name),
       crossReference: (reference, cachedText) => {
         this.references.push({ reference, cachedText, where: options.where });
-        return `${REFERENCE_MARK}${this.references.length - 1}${REFERENCE_MARK}`;
+        const mark = this.referenceMark;
+        return `${mark}${this.references.length - 1}${mark}`;
       },
       onComment: (id) => {
         if (!result.commentIds.includes(id)) result.commentIds.push(id);
@@ -1067,6 +1110,9 @@ export class Decompiler {
       JSON.stringify(truth.borders ?? {}) !==
       JSON.stringify(generated.borders ?? {})
     ) {
+      // The style the paragraph is written with already carries its
+      // style's border: what differs is the paragraph's own, which no prop
+      // states. It is dropped, not moved to a named style.
       this.lose('paragraph-border', options.where);
     }
     if (truth.shading && !generated.shading) {
@@ -1799,7 +1845,7 @@ export class Decompiler {
       /[*_]/.test(text) ||
       containsSpan(text) ||
       containsCrossReference(text) ||
-      text.includes(REFERENCE_MARK);
+      text.includes(this.referenceMark);
     if (parsed(written)) return written;
     const plain = plainText(paragraph.children);
     return parsed(plain) ? written : plain;

@@ -14,6 +14,17 @@ import {
 import type { ImportedNode } from './decompile';
 import { characterStyleDefinition } from './theme';
 
+/**
+ * Props whose strings are generated literally, never read for spans: a
+ * comment's or a note's body, and tracked-change segments.
+ */
+const LITERAL_KEYS: ReadonlySet<string> = new Set([
+  'comment',
+  'footnotes',
+  'endnotes',
+  'revision',
+]);
+
 /** Every string of the document that takes the inline syntax. */
 function forEachText(
   root: ImportedNode,
@@ -26,15 +37,20 @@ function forEachText(
     }
     if (!value || typeof value !== 'object') return;
     const record = value as Record<string, unknown>;
+    // Beside a `revision`, the segments are what is generated: the node's own
+    // text is not read at all.
+    const tracked = 'revision' in record;
     for (const key of Object.keys(record)) {
       const entry = record[key];
+      if (LITERAL_KEYS.has(key)) continue;
       if (
         typeof entry === 'string' &&
+        !tracked &&
         (key === 'text' || key === 'content') &&
         entry.includes(']{')
       ) {
         record[key] = visit(entry);
-      } else if (Array.isArray(entry) && key === 'items') {
+      } else if (Array.isArray(entry) && key === 'items' && !tracked) {
         record[key] = entry.map((item) =>
           typeof item === 'string' && item.includes(']{') ? visit(item) : item
         );
@@ -75,8 +91,16 @@ export function promoteRepeatedSpans(
     let name = `inline${next}`;
     while (name in existing || name in added) name = `inline${(next += 1)}`;
     next += 1;
-    const parsed = parseSpanAttributes(attributes, `[…]{${attributes}}`);
-    added[name] = characterStyleDefinition(parsed.formatting);
+    const { formatting } = parseSpanAttributes(
+      attributes,
+      `[…]{${attributes}}`
+    );
+    const definition = characterStyleDefinition(formatting);
+    // The definition leaves out the neutral values, but in a span they are
+    // resets of what the paragraph has: keep them on the style.
+    if (formatting.characterSpacingTwentieths === 0) definition.spacing = 0;
+    if (formatting.scalePercent === 100) definition.scale = 100;
+    added[name] = definition;
     names.set(attributes, name);
   }
   if (names.size === 0) return theme;

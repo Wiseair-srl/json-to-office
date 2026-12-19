@@ -7,7 +7,9 @@
  */
 
 import type {
+  DocxIrCharacterStyle,
   DocxIrParagraphFormatting,
+  DocxIrParagraphStyle,
   DocxIrRunFormatting,
   DocxIrStyles,
 } from '../ir/types';
@@ -46,12 +48,18 @@ export function mergeParagraphFormatting(
 export class StyleResolver {
   private readonly paragraphCache = new Map<string, ResolvedParagraphStyle>();
   private readonly characterCache = new Map<string, DocxIrRunFormatting>();
+  /** Styles by id, the first of a repeated id winning as `find` would. */
+  private readonly paragraphById: Map<string, DocxIrParagraphStyle>;
+  private readonly characterById: Map<string, DocxIrCharacterStyle>;
 
   constructor(
     private readonly styles: DocxIrStyles,
     /** The style of a paragraph that names none. */
     readonly defaultParagraphStyleId?: string
-  ) {}
+  ) {
+    this.paragraphById = indexById(styles.paragraph);
+    this.characterById = indexById(styles.character);
+  }
 
   /** A paragraph style resolved through `basedOn`, or the default style. */
   paragraph(styleId?: string): ResolvedParagraphStyle {
@@ -63,7 +71,7 @@ export class StyleResolver {
     const seen = new Set<string>();
     for (let at: string | undefined = id; at && !seen.has(at); ) {
       seen.add(at);
-      const style = this.styles.paragraph.find((entry) => entry.id === at);
+      const style = this.paragraphById.get(at);
       if (!style) break;
       chain.unshift(style);
       at = style.basedOn;
@@ -96,7 +104,7 @@ export class StyleResolver {
     const seen = new Set<string>();
     for (let at: string | undefined = styleId; at && !seen.has(at); ) {
       seen.add(at);
-      const style = this.styles.character.find((entry) => entry.id === at);
+      const style = this.characterById.get(at);
       if (!style) break;
       chain.unshift(style);
       at = style.basedOn;
@@ -108,10 +116,18 @@ export class StyleResolver {
 
   styleName(styleId: string): string | undefined {
     return (
-      this.styles.paragraph.find((style) => style.id === styleId)?.name ??
-      this.styles.character.find((style) => style.id === styleId)?.name
+      this.paragraphById.get(styleId)?.name ??
+      this.characterById.get(styleId)?.name
     );
   }
+}
+
+function indexById<T extends { id: string }>(
+  styles: readonly T[]
+): Map<string, T> {
+  const out = new Map<string, T>();
+  for (const style of styles) if (!out.has(style.id)) out.set(style.id, style);
+  return out;
 }
 
 /* ------------------------------------------------------------------ *
@@ -155,8 +171,16 @@ function canonical(key: RunKey, value: unknown): string {
   if (key === 'highlight' && value === 'none') return '';
   if (key === 'color') return (value as { hex: string }).hex.toUpperCase();
   if (key === 'shading') {
-    const shading = value as { fill: { hex: string }; pattern?: string };
-    return `${shading.fill.hex.toUpperCase()}:${shading.pattern ?? ''}`;
+    const shading = value as {
+      fill: { hex: string };
+      pattern?: string;
+      color?: { hex: string };
+    };
+    // The pattern colour shows only through a pattern; a clear (solid fill)
+    // shading looks the same whatever its foreground says.
+    const clear = !shading.pattern || shading.pattern === 'clear';
+    const foreground = clear ? '' : shading.color?.hex.toUpperCase() ?? '';
+    return `${shading.fill.hex.toUpperCase()}:${shading.pattern ?? ''}:${foreground}`;
   }
   if (key === 'scalePercent' && value === 100) return '';
   if (key === 'characterSpacingTwentieths' && value === 0) return '';

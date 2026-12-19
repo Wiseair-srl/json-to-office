@@ -69,6 +69,18 @@ describe('proposeCorrections', () => {
     expect(result.unapplied).toEqual([]);
   });
 
+  it('reads the source once, so a change made while it runs is not seen', async () => {
+    const changing = source();
+    const pending = proposeCorrections(
+      changing,
+      await generateBufferFromJson(source() as never)
+    );
+    changing.children[0].children[2].props.text = 'Costs rose.';
+    const result = await pending;
+    expect(result.patches).toEqual([]);
+    expect(result.unapplied).toEqual([]);
+  });
+
   it('takes what a word processor rewrites on save for no edit at all', async () => {
     const result = await proposeCorrections(
       source(),

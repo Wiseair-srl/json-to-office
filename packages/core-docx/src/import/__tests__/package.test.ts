@@ -84,3 +84,77 @@ describe('DocxPackage entry limit', () => {
     expect(getEntriesCalls.count).toBe(0);
   });
 });
+
+describe('DocxPackage macro detection', () => {
+  const types = (inner: string): Buffer =>
+    Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${inner}</Types>`
+    );
+
+  it('ignores macroEnabled in a manifest comment', () => {
+    const pkg = new DocxPackage(
+      zip({
+        '[Content_Types].xml': types(
+          '<!-- not application/vnd.ms-word.document.macroEnabled.main+xml --><Default Extension="xml" ContentType="application/xml"/>'
+        ),
+      })
+    );
+    expect(pkg.has('[Content_Types].xml')).toBe(true);
+  });
+
+  it('refuses a declared macro-enabled content type', () => {
+    expect(
+      () =>
+        new DocxPackage(
+          zip({
+            '[Content_Types].xml': types(
+              '<Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/>'
+            ),
+          })
+        )
+    ).toThrow(expect.objectContaining({ code: 'E_IMPORT_MACRO_ENABLED' }));
+  });
+
+  it('still refuses a VBA part', () => {
+    expect(
+      () =>
+        new DocxPackage(
+          zip({
+            '[Content_Types].xml': types(''),
+            'word/vbaProject.bin': Buffer.from('x'),
+          })
+        )
+    ).toThrow(expect.objectContaining({ code: 'E_IMPORT_MACRO_ENABLED' }));
+  });
+});
+
+describe('DocxPackage entry read failures', () => {
+  it('reports an unreadable local entry as DocxImportError', () => {
+    const bytes = Buffer.from(
+      zip({
+        '[Content_Types].xml': Buffer.from(TYPES.replace('UTF-16', 'UTF-8')),
+        'word/document.xml': Buffer.from('<a/>'),
+      })
+    );
+    // Break the local header signature of word/document.xml only.
+    const name = bytes.indexOf('word/document.xml');
+    const local = bytes.lastIndexOf(
+      Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+      name
+    );
+    expect(local).toBeGreaterThan(0);
+    bytes[local + 2] = 0;
+    const pkg = new DocxPackage(bytes);
+    let caught: unknown;
+    try {
+      pkg.bytes('word/document.xml');
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DocxImportError);
+    expect((caught as DocxImportError).code).toBe('E_IMPORT_MALFORMED');
+    expect((caught as DocxImportError).message).toContain(
+      'cannot be read from the archive'
+    );
+  });
+});

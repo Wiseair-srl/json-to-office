@@ -126,7 +126,11 @@ export function parseXml(
   source: string,
   limits: XmlLimits = DEFAULT_XML_LIMITS
 ): XmlElement {
-  const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+  // XML normalises literal CRLF and CR to LF before parsing; a character
+  // reference such as `&#13;` is decoded later and keeps its character.
+  const text = (
+    source.charCodeAt(0) === 0xfeff ? source.slice(1) : source
+  ).replace(/\r\n?/g, '\n');
   let at = 0;
   let elements = 0;
   let root: XmlElement | undefined;
@@ -240,7 +244,10 @@ export function parseXml(
       }
       const valueEnd = text.indexOf(quote, cursor + 1);
       if (valueEnd === -1) fail('Unterminated attribute value');
-      rawAttrs.push([key, decode(text.slice(cursor + 1, valueEnd))]);
+      // Literal tabs and line breaks in an attribute value become spaces;
+      // whitespace written as a character reference is kept as written.
+      const literal = text.slice(cursor + 1, valueEnd).replace(/[\t\n]/g, ' ');
+      rawAttrs.push([key, decode(literal)]);
       cursor = valueEnd + 1;
     }
     at = cursor;

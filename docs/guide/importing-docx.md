@@ -36,13 +36,13 @@ To keep the JSON readable, the importer merges the runs Word splits text into, w
 
 ## Fidelity is measured, not promised
 
-Word can express more than the authoring schema. Content the schema covers comes back looking the same. Everything else goes through one decision with three outcomes, and every case is listed in the coverage report with the place it happened:
+Word can express more than the authoring schema. Content the schema covers comes back as editable components; how close it looks to the original is what the visual score below measures, and it is not always identical. Everything else goes through one decision with three outcomes, and every case is listed in the coverage report with the place it happened:
 
 | Outcome         | Appearance | Editable | Typical cases                                             |
 | --------------- | ---------- | -------- | --------------------------------------------------------- |
 | **Approximate** | Similar    | Yes      | Nested tables, text frames, complex table layout          |
 | **Rasterize**   | Faithful   | No       | SmartArt, WordArt and other drawings, kept as their image |
-| **Drop**        | Missing    | n/a      | Macros, form fields, content controls, unusual fields     |
+| **Drop**        | Missing    | n/a      | Form fields, content controls, unusual fields             |
 
 The report ends with a **visual score**: the imported JSON is generated again, both files are rendered with the same renderer and fonts, and the pages are compared pixel by pixel. A score of 1 means every page is identical. The score needs LibreOffice and `pdftoppm` (poppler) on the machine; without them, or with `--no-visual`, the import still works and the report omits the score.
 
@@ -53,7 +53,7 @@ jto docx compare before.docx after.docx
 jto docx compare before.docx after.docx --diff-dir ./diff --min-score 0.99
 ```
 
-`--diff-dir` writes a PNG of every page that differs, and `--min-score` turns the command into a check that fails below a threshold, which makes it usable as a visual regression test in CI.
+`--diff-dir` writes a PNG of every page that differs, and `--min-score` turns the command into a check that fails below a threshold, which makes it usable as a visual regression test in CI. `compare` refuses any file the importer would refuse (see [below](#imported-files-are-untrusted-input)).
 
 ## Bringing Word corrections back
 
@@ -64,15 +64,15 @@ jto docx corrections report.docx.json report-reviewed.docx
 jto docx corrections report.docx.json report-reviewed.docx -o proposals.json --apply report.corrected.docx.json
 ```
 
-The command regenerates the document from your source, imports both that baseline and the edited file, and compares the two imports. Whatever the importer loses or normalises, it loses on both sides, so what is left is the reviewer's edits. Each one is mapped back to the node of your source it came from.
+The command regenerates the document from your source, imports both that baseline and the edited file, and compares the two imports. Whatever the importer loses or normalises, it loses on both sides, so that loss does not show up as an edit. A save in an editor such as LibreOffice can still change content the baseline does not hold (headers and footers of later sections, whitespace-only headings, tracked revisions), and those changes can come back as proposed edits too, so read the proposals before applying them. Each reviewer edit is mapped back to the node of your source it came from.
 
-The result is a list of **proposed patches** (the path of the node, the text before and after, and the change word by word) plus a list of **edits that cannot be applied**. Nothing is rewritten automatically: `--apply` writes a copy of the source with every patch applied so you can review it as a diff.
+The result is a list of **proposed patches** (the path of the node, the text before and after, and the change word by word) plus a list of **edits that cannot be applied**. Nothing is rewritten automatically: `--apply` writes a copy of the source with every patch applied so you can review it as a diff. No output path may be one of the inputs.
 
 - If the reviewer worked with **Track Changes** on, the revisions in the file are read directly, and each patch carries the author and the date.
 - A patch marked `exact` places the edit inside your text as you wrote it, leaving the markup around it alone. A patch marked `review` replaces the whole text, because the source was written differently from how it reads back; check its markup.
-- If the document was generated with a custom theme, pass the same one with `--theme-path` so the baseline matches.
+- If the document was generated with a custom theme, pass the same file with `--theme-path`; it is applied as `generate --theme-path` applies it, so the baseline matches. If it was generated with a fixed timestamp, pass that with `--generated-at <iso>`.
 
-What comes back reliably: the text of paragraphs, headings, list items and table cells, inline bold, italic and links, and paragraphs that were added or removed. What cannot come back, and is reported instead: text the generator derives (a table of contents, numbering, fields, captions), text produced by a custom component unless a prop holds it literally, charts that were rasterized, and layout adjusted by hand.
+What comes back reliably: the text of paragraphs and headings, the items of a `list` component, the cells of a table written in the `columns` shape whose content is a string or a paragraph, inline bold, italic and links, and paragraphs that were added or removed. What cannot come back, and is reported as an edit that cannot be applied: text the generator derives (a table of contents, numbering, fields, captions), text produced by a custom component unless a prop holds it literally, any other text with no prop to map it to (a markdown list inside a paragraph's text, other table shapes or cell content), images that were replaced, added or removed, charts that were rasterized, and layout adjusted by hand.
 
 ## From code
 

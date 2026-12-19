@@ -28,3 +28,30 @@ describe('ommlToLatex n-ary limits', () => {
     expect(latex.split('x').length - 1).toBe(2 ** 12);
   });
 });
+
+describe('ommlToLatex normal text', () => {
+  const run = (rPr: string, text: string): string =>
+    ommlToLatex(
+      parseXml(
+        `<m:oMath xmlns:m="${M}"><m:r><m:rPr>${rPr}</m:rPr><m:t>${text}</m:t></m:r></m:oMath>`
+      )
+    );
+
+  it('treats m:nor with no value as on', () => {
+    expect(run('<m:nor/>', 'ab')).toBe('\\text{ab}');
+  });
+
+  it('honours an explicit off value on m:nor', () => {
+    expect(run('<m:nor m:val="0"/>', 'x')).toBe('x');
+    expect(run('<m:nor m:val="off"/>', 'x')).toBe('x');
+  });
+
+  it('escapes literal characters instead of dropping them', () => {
+    // The docx.js math parser reads this form back to the literal text:
+    // renderers/docxjs/__tests__/omml-text-escape.test.ts.
+    const latex = run('<m:nor/>', '{x} 50% a\\b #&amp;_$');
+    expect(latex).toBe(
+      '\\text{\\{x\\} 50\\% a\\textbackslash{}b \\#\\&\\_\\$}'
+    );
+  });
+});

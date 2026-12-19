@@ -8,6 +8,7 @@ import {
   assertDistinctPaths,
   assertImportablePackage,
   correctionsBaseline,
+  parseMinScore,
 } from '../import';
 
 describe('reading a .docx back', () => {
@@ -97,6 +98,21 @@ describe('docx compare package policy', () => {
     );
     await expect(refused).rejects.toBeInstanceOf(DocxImportError);
     await expect(refused).rejects.toThrow(/^First document: /);
+  });
+});
+
+describe('docx compare --min-score', () => {
+  it('takes 0 to 1, an explicit 0 included, and nothing when not given', () => {
+    expect(parseMinScore(undefined)).toBeUndefined();
+    expect(parseMinScore('0')).toBe(0);
+    expect(parseMinScore('0.99')).toBe(0.99);
+  });
+
+  it('refuses a blank value instead of reading it as 0', () => {
+    expect(() => parseMinScore('')).toThrow(/Invalid --min-score/);
+    expect(() => parseMinScore('  ')).toThrow(/Invalid --min-score/);
+    expect(() => parseMinScore('1.5')).toThrow(/Invalid --min-score/);
+    expect(() => parseMinScore('abc')).toThrow(/Invalid --min-score/);
   });
 });
 

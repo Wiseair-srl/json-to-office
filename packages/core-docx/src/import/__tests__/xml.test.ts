@@ -34,3 +34,21 @@ describe('parseXml namespace scopes', () => {
     expect((root.children[n - 1] as { name: string }).name).toBe('w:p');
   });
 });
+
+describe('parseXml whitespace normalisation', () => {
+  it('normalises literal CRLF and CR to LF, in text and CDATA', () => {
+    const root = parseXml('<a>A\r\nB\rC<![CDATA[D\r\nE]]></a>');
+    expect(root.children.join('')).toBe('A\nB\nCD\nE');
+  });
+
+  it('keeps a carriage return written as a character reference', () => {
+    const root = parseXml('<a>A&#13;B</a>');
+    expect(root.children.join('')).toBe('A\rB');
+  });
+
+  it('turns literal tabs and line breaks in attributes into spaces', () => {
+    const root = parseXml('<a v="Times\tNew\r\nRoman" r="Times&#9;New"/>');
+    expect(root.attrs.v).toBe('Times New Roman');
+    expect(root.attrs.r).toBe('Times\tNew');
+  });
+});

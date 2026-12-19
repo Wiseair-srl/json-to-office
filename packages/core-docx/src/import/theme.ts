@@ -298,6 +298,20 @@ export function deriveTheme(
   const defaultId = styles.defaultParagraphStyleId;
   const byId = new Map(ir.styles.paragraph.map((style) => [style.id, style]));
 
+  // A key moved aside must not land on another style's id, or on one moved
+  // aside before it: two styles would share one theme style.
+  const taken = new Set(ir.styles.paragraph.map((style) => style.id));
+  const movedAside = new Map<string, string>();
+  const asideKey = (id: string): string => {
+    let key = movedAside.get(id);
+    if (key !== undefined) return key;
+    key = `${id}Style`;
+    for (let n = 2; taken.has(key); n += 1) key = `${id}Style${n}`;
+    taken.add(key);
+    movedAside.set(id, key);
+    return key;
+  };
+
   /** The role a source style plays, by its id or its (always English) name. */
   const roleOf = (id: string): StyleTarget => {
     if (id === defaultId) return { kind: 'normal', wordId: 'Normal' };
@@ -327,7 +341,7 @@ export function deriveTheme(
     const reserved = /^(normal|title|subtitle|heading[1-6]|toc[1-6])$/i.test(
       id
     );
-    const key = reserved ? `${id}Style` : id;
+    const key = reserved ? asideKey(id) : id;
     return { kind: 'themeStyle', key, wordId: key };
   };
 

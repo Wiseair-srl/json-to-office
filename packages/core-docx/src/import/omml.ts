@@ -140,6 +140,17 @@ function escapeText(text: string): string {
   return out;
 }
 
+/** Literal text for `\\text{…}`, its special characters escaped, not dropped. */
+function escapeNormalText(text: string): string {
+  let out = '';
+  for (const char of text) {
+    if (char === '\\') out += '\\textbackslash{}';
+    else if ('#$%&_{}'.includes(char)) out += `\\${char}`;
+    else out += char;
+  }
+  return out;
+}
+
 function delimiter(char: string): string {
   if (char === '{' || char === '}') return `\\${char}`;
   if (char === '|') return '|';
@@ -170,7 +181,9 @@ function convert(element: XmlElement): string {
     case 'm:r': {
       const text = elements(element, 'm:t').map(textOf).join('');
       const normal = child(child(element, 'm:rPr'), 'm:nor');
-      if (normal) return `\\text{${text.replace(/[{}\\]/g, '')}}`;
+      // `m:nor` is on/off: present with no value is on, `m:val="0"` is off.
+      const off = ['0', 'off', 'false'].includes(normal?.attrs['m:val'] ?? '');
+      if (normal && !off) return `\\text{${escapeNormalText(text)}}`;
       const trimmed = text.trim();
       if (FUNCTIONS.has(trimmed)) return `\\${trimmed} `;
       return escapeText(text);
