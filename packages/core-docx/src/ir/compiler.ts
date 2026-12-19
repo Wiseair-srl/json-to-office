@@ -5741,6 +5741,7 @@ function compileTableCell(
       lineSpacing?: unknown;
       keepNext?: boolean;
       keepLines?: boolean;
+      tabStops?: Array<{ position: number; type?: string; leader?: string }>;
     },
     mark: DocxIrParagraphMarkRevision | undefined
   ): DocxIrParagraph => {
@@ -5794,6 +5795,15 @@ function compileTableCell(
         },
         ...(keepNext || own.keepNext ? { keepNext: true } : {}),
         ...(own.keepLines ? { keepLines: true } : {}),
+        ...(own.tabStops && own.tabStops.length > 0
+          ? {
+              tabStops: own.tabStops.map((stop) => ({
+                positionTwips: wholeTwips(stop.position),
+                type: (stop.type ?? 'left') as never,
+                ...(stop.leader ? { leader: stop.leader as never } : {}),
+              })),
+            }
+          : {}),
       },
       ...(mark ? { markRevision: mark } : {}),
     };
@@ -5801,8 +5811,8 @@ function compileTableCell(
 
   // A cell of several paragraphs: one per item, the first under the cell's
   // own id. A paragraph item may state its own `spacing`, `alignment`,
-  // `font.lineSpacing`, `keepNext` and `keepLines`. A comment covers the first; a revision cannot be stated
-  // on one.
+  // `font.lineSpacing`, `keepNext`, `keepLines` and `tabStops`. A comment
+  // covers the first; a revision cannot be stated on one.
   const items = cell.items;
   const paragraphs: DocxIrParagraph[] = items
     ? items.map((item, index) => {
@@ -5826,12 +5836,36 @@ function compileTableCell(
               : {}),
             ...(props.keepNext === true ? { keepNext: true } : {}),
             ...(props.keepLines === true ? { keepLines: true } : {}),
+            ...(Array.isArray(props.tabStops)
+              ? { tabStops: props.tabStops }
+              : {}),
           },
           // A revision id marks one paragraph mark only.
           index === 0 ? markRevision : undefined
         );
       })
-    : [cellParagraph(cell, scope.id, {}, markRevision)];
+    : [
+        // A paragraph as a cell's only content brings its tab stops: a tab
+        // in its text goes to them, as in body text.
+        cellParagraph(
+          cell,
+          scope.id,
+          typeof cell.content === 'object' &&
+            cell.content.name === 'paragraph' &&
+            Array.isArray(
+              (cell.content.props as { tabStops?: unknown })?.tabStops
+            )
+            ? {
+                tabStops: (
+                  cell.content.props as {
+                    tabStops: Array<{ position: number }>;
+                  }
+                ).tabStops,
+              }
+            : {},
+          markRevision
+        ),
+      ];
 
   return {
     children: paragraphs,
