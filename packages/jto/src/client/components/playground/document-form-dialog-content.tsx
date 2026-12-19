@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { createTypeBoxResolver } from '../../lib/typebox-resolver';
 import { Button } from '../ui/button';
@@ -162,6 +162,8 @@ function DocumentFormDialogContent({
   isPlugin?: boolean;
 }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** The footer's "Import .docx…" picker. */
+  const importInput = useRef<HTMLInputElement>(null);
   const [selectedItemContent, setSelectedItemContent] = useState<string | null>(
     null
   );
@@ -365,8 +367,8 @@ function DocumentFormDialogContent({
    * Import the picked Word file: the derived theme is filed as a theme of its
    * own, named after the document, and the document references it.
    */
-  const importDocx = async (name: string) => {
-    if (!importFile) {
+  const importDocx = async (name: string, file: File | null = importFile) => {
+    if (!file) {
       toast({
         title: 'Choose a .docx file to import',
         variant: 'destructive',
@@ -396,10 +398,10 @@ function DocumentFormDialogContent({
 
     let imported;
     try {
-      imported = await importDocxFile(importFile, themeName);
+      imported = await importDocxFile(file, themeName);
     } catch (error) {
       toast({
-        title: `Could not import ${importFile.name}`,
+        title: `Could not import ${file.name}`,
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive',
       });
@@ -424,6 +426,39 @@ function DocumentFormDialogContent({
       return;
     }
     setImportResult({ documentName, themeName, report: imported.report });
+  };
+
+  /**
+   * A Word file picked from the footer: imported at once, named after the
+   * file, without going through the "Base Document" menu.
+   */
+  const importPicked = async (file: File | null) => {
+    if (!file) return;
+    if (file.size > MAX_DOCX_IMPORT_BYTES) {
+      toast({
+        title: `${file.name} is too large to import`,
+        description: `The file is larger than ${MAX_DOCX_IMPORT_BYTES / (1024 * 1024)} MB.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+    setImportError(null);
+    setImportFile(file);
+    setSelectedPath(IMPORT_DOCX_VALUE);
+    // A name the author typed is kept; one a picked template filled in is not.
+    const typed =
+      selectedPath === EMPTY_TEMPLATE_VALUE ||
+      selectedPath === IMPORT_DOCX_VALUE
+        ? form.getValues('name')
+        : undefined;
+    const name = typed || documentNameFromFile(file.name);
+    form.setValue('name', name);
+    setIsSubmitting(true);
+    try {
+      await importDocx(String(name), file);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const onSubmit = form.handleSubmit(async ({ name, template }) => {
@@ -873,6 +908,32 @@ function DocumentFormDialogContent({
           )}
         </div>
         <DialogFooter>
+          {mode === 'create' && canImportDocx && (
+            <>
+              <input
+                ref={importInput}
+                type="file"
+                hidden
+                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                aria-label="Word file to import"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  // Picking the same file again still imports it.
+                  event.target.value = '';
+                  void importPicked(file);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="sm:mr-auto"
+                disabled={isSubmitting}
+                onClick={() => importInput.current?.click()}
+              >
+                Import .docx…
+              </Button>
+            </>
+          )}
           <Button
             type="submit"
             variant={labels[mode].buttonVariant as 'default' | 'destructive'}
