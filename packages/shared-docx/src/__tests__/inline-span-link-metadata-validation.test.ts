@@ -4,7 +4,11 @@
  * own text are still checked.
  */
 import { describe, expect, it } from 'vitest';
-import { collectInlineSpanIssues } from '../inlineSpans';
+import {
+  collectInlineSpanIssues,
+  scanSpans,
+  spansOutsideLinkTargets,
+} from '../inlineSpans';
 
 const paragraph = (text: string) => ({
   name: 'docx',
@@ -58,5 +62,29 @@ describe('span validation and link metadata', () => {
       paragraph('{PAGE} [guide](https://example.test "[draft]{size=nope}")')
     );
     expect(issues).toHaveLength(1);
+  });
+});
+
+describe('link-target classification at scale', () => {
+  // Each unit: a span in the text, a link with a span in its destination, a
+  // link with a span in its title.
+  const unit =
+    '[a]{size=1} [l](https://x.test/[d]{size=1}) [m](https://x.test "[t]{size=1}") ';
+  const count = 8000;
+  const text = unit.repeat(count);
+
+  it('keeps exactly the spans outside link targets', () => {
+    const spans = scanSpans(text);
+    expect(spans).toHaveLength(count * 3);
+    const outside = spansOutsideLinkTargets(text, spans);
+    expect(outside).toHaveLength(count);
+    expect(outside.every((span) => span.raw === '[a]{size=1}')).toBe(true);
+  });
+
+  it('stays linear in the spans and links', () => {
+    const spans = scanSpans(text);
+    const started = performance.now();
+    spansOutsideLinkTargets(text, spans);
+    expect(performance.now() - started).toBeLessThan(250);
   });
 });

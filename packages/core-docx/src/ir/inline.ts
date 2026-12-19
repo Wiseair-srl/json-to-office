@@ -356,7 +356,13 @@ export function parseInline(
         nested[0].raw
       );
     }
-    if (found.length > 0 && options.spanScan !== 'inside') {
+    // Inside a span, what is left sits in link metadata: cut out all the same,
+    // so the math pass cannot read a formula there, and put back as written by
+    // the link parser. Without links nothing would put it back, so it stays.
+    if (
+      found.length > 0 &&
+      (options.spanScan !== 'inside' || options.hyperlinks)
+    ) {
       return parseInline(withSpanTokens(text, found), {
         ...options,
         spanScan: 'off',

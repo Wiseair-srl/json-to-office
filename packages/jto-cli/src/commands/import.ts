@@ -101,11 +101,13 @@ export function caseInsensitiveDir(
   directory: string,
   fs: CaseProbeFs = nodeCaseProbeFs
 ): boolean {
-  let entries: string[];
+  // A directory may deny listing yet allow creating files: then only the
+  // probe below can tell.
+  let entries: string[] = [];
   try {
     entries = fs.list(directory);
   } catch {
-    return false;
+    // Fall through to the probe.
   }
   const names = new Set(entries);
   for (const name of entries) {

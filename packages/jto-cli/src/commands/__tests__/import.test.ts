@@ -215,6 +215,28 @@ describe('whether a directory ignores case', () => {
     expect(caseInsensitiveDir('/mnt/data', fs)).toBe(false);
   });
 
+  it('probes a directory that denies listing but allows creating files', () => {
+    // Case-insensitive volume, unlistable directory: the probe decides.
+    const created: string[] = [];
+    const removed: string[] = [];
+    const fs: CaseProbeFs = {
+      list: () => {
+        throw new Error('EACCES');
+      },
+      identity: (p) => {
+        const hit = created.find((c) => c.toLowerCase() === p.toLowerCase());
+        if (!hit) throw new Error('ENOENT');
+        return { dev: 3, ino: 9 };
+      },
+      createExclusive: (p) => void created.push(p),
+      remove: (p) => void removed.push(p),
+    };
+    expect(caseInsensitiveDir('/drop', fs)).toBe(true);
+    expect(created).toHaveLength(1);
+    expect(created[0].startsWith('/drop/.jto-case-probe-')).toBe(true);
+    expect(removed).toEqual(created);
+  });
+
   it('follows the rules inside a mount point, not its parent', () => {
     // A case-insensitive volume mounted at /mnt/vol under a case-sensitive
     // root: only lookups inside /mnt/vol may decide.
