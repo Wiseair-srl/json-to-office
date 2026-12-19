@@ -3,9 +3,13 @@
  */
 
 import { Type, Static, TSchema } from '@sinclair/typebox';
-import { HexColorSchema, HexColorOrTransparentSchema } from '../font';
+import {
+  HexColorSchema,
+  HexColorOrTransparentSchema,
+  TextFormattingPropertiesSchema,
+} from '../font';
 import { CommentSchema } from './comment';
-import { LineSpacingSchema } from './common';
+import { FloatingPropertiesSchema, LineSpacingSchema } from './common';
 import { RevisionMarkSchema, RevisionSchema } from './revision';
 
 /**
@@ -47,6 +51,21 @@ const CellContentSchema = Type.Recursive((This) =>
   ])
 );
 
+/**
+ * One paragraph of a cell of several: structure only. Its props are checked
+ * against the paragraph's by the deep validator rather than here, because a
+ * cell's content sits in every table position of the document schema, and
+ * the full component union repeated there pushed the served schema past the
+ * stdio frame a client reads it through.
+ */
+const CellParagraphItemSchema = Type.Object(
+  {
+    name: Type.String({ description: '"paragraph"' }),
+    props: Type.Object({}, { additionalProperties: true }),
+  },
+  { additionalProperties: false }
+);
+
 // Horizontal alignment schema
 const HorizontalAlignmentSchema = Type.Union(
   [
@@ -81,6 +100,10 @@ const FontConfigSchema = Type.Object(
     ),
     italic: Type.Optional(Type.Boolean({ description: 'Italic text' })),
     underline: Type.Optional(Type.Boolean({ description: 'Underlined text' })),
+    case: TextFormattingPropertiesSchema.properties.case,
+    characterSpacing:
+      TextFormattingPropertiesSchema.properties.characterSpacing,
+    scale: TextFormattingPropertiesSchema.properties.scale,
     lineSpacing: Type.Optional(
       Type.Object(
         { ...LineSpacingSchema.properties },
@@ -193,6 +216,23 @@ const PaddingSchema = Type.Union([
   ),
 ]);
 
+// Space before and after a cell's paragraph
+const CellSpacingSchema = Type.Object(
+  {
+    before: Type.Optional(
+      Type.Number({ minimum: 0, description: 'Space before, in points' })
+    ),
+    after: Type.Optional(
+      Type.Number({ minimum: 0, description: 'Space after, in points' })
+    ),
+  },
+  {
+    additionalProperties: false,
+    description:
+      "Space before and after the cell's paragraph, in points. Overrides the theme's tableCell style",
+  }
+);
+
 // Cell defaults configuration
 const CellDefaultsSchema = Type.Object(
   {
@@ -204,6 +244,7 @@ const CellDefaultsSchema = Type.Object(
     borderColor: Type.Optional(BorderColorSchema),
     borderSize: Type.Optional(BorderSizeSchema),
     padding: Type.Optional(PaddingSchema),
+    spacing: Type.Optional(CellSpacingSchema),
     height: Type.Optional(
       Type.Number({ minimum: 0, description: 'Cell height in points' })
     ),
@@ -236,10 +277,21 @@ export function createTablePropsSchema(
         description:
           'Plain text (with inline formatting). A cell of a table in a note holds text only.',
       })
-    : Type.Union([Type.String(), componentRef], {
-        description:
-          'Plain text (with inline formatting), or one component: a paragraph, an image, a visual or a highcharts chart. A cell renders one paragraph, so a statistic, heading, list or table cannot sit in one; for a row of statistics use a columns component with one statistic per column.',
-      });
+    : Type.Union(
+        [
+          Type.String(),
+          componentRef,
+          Type.Array(Type.Union([Type.String(), CellParagraphItemSchema]), {
+            minItems: 1,
+            description:
+              'Several paragraphs, one per item: a string or a paragraph, which may state its own spacing.',
+          }),
+        ],
+        {
+          description:
+            'Text (inline formatting), one paragraph, image, visual or highcharts, or an array of strings and paragraphs. No statistic, heading, list or table: use columns for statistics side by side.',
+        }
+      );
 
   const cellFields = {
     color: Type.Optional(HexColorSchema),
@@ -250,6 +302,7 @@ export function createTablePropsSchema(
     borderColor: Type.Optional(BorderColorSchema),
     borderSize: Type.Optional(BorderSizeSchema),
     padding: Type.Optional(PaddingSchema),
+    spacing: Type.Optional(CellSpacingSchema),
     height: Type.Optional(
       Type.Number({ minimum: 0, description: 'Cell height in points' })
     ),
@@ -330,6 +383,12 @@ export function createTablePropsSchema(
                   description: 'Keep this row on one page',
                 })
               ),
+              keepNext: Type.Optional(
+                Type.Boolean({
+                  description:
+                    'Keep this row on the same page as the next one. On the first row it keeps the header row with it too. `keepInOnePage` does this for every row',
+                })
+              ),
               tableHeader: Type.Optional(
                 Type.Boolean({
                   description: 'Repeat this row as a header on each page',
@@ -341,6 +400,16 @@ export function createTablePropsSchema(
           {
             description:
               'Row-parallel properties, indexed like `columns[].cells`. The model is column-major, so anything that belongs to a whole row lives here.',
+          }
+        )
+      ),
+      floating: Type.Optional(
+        Type.Object(
+          { ...FloatingPropertiesSchema.properties },
+          {
+            description:
+              'Position the table on the page instead of in the text flow, as Word does with a table moved by its handle. Offsets are in twips; text wraps around it.',
+            additionalProperties: false,
           }
         )
       ),

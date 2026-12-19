@@ -152,7 +152,7 @@ const FONT_EMBED = /<w:embed(?:Regular|Bold|Italic|BoldItalic)\b[^>]*>/g;
  * function both hides a font and recovers it — the same transform docx.js
  * applies (`obfuscate` in docx 9.10).
  */
-function xorFontKey(bytes: Buffer, guid: string): Buffer {
+export function xorFontKey(bytes: Buffer, guid: string): Buffer {
   const key = Buffer.from(guid.replace(/-/g, ''), 'hex').reverse();
   const out = Buffer.from(bytes);
   for (let i = 0; i < Math.min(32, out.length); i++) out[i] ^= key[i % 16];

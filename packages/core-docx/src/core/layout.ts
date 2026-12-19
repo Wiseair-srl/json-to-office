@@ -9,7 +9,6 @@ import {
   isColumnsComponent,
   isSectionComponent,
   isHeadingComponent,
-  isParagraphComponent,
   isTocComponent,
 } from '../types';
 import { ThemeConfig } from '../styles';
@@ -73,6 +72,9 @@ export interface SectionLayout {
   layoutType: 'single' | 'multi-column';
   breakBefore: boolean;
   header?: ComponentDefinition[] | 'linkToPrevious';
+  /** Only on the first layout section of a user section. */
+  firstPageHeader?: ComponentDefinition[];
+  firstPageFooter?: ComponentDefinition[];
   footer?: ComponentDefinition[] | 'linkToPrevious';
   /** True if this layout section comes from a user-defined Section component */
   isUserSection: boolean;
@@ -164,6 +166,8 @@ export function applyLayout(
         breakBefore,
         header: section.header,
         footer: section.footer,
+        firstPageHeader: section.firstPageHeader,
+        firstPageFooter: section.firstPageFooter,
         isUserSection: isSourceUserSection,
         belongsToUserSection: isSourceUserSection,
         pageOverride: section.page,
@@ -220,6 +224,12 @@ export function applyLayout(
         breakBefore,
         header: section.header,
         footer: section.footer,
+        ...(j === 0
+          ? {
+              firstPageHeader: section.firstPageHeader,
+              firstPageFooter: section.firstPageFooter,
+            }
+          : {}),
         // Only mark the FIRST layout section as user-defined to avoid
         // creating bookmark paragraphs in subsequent sections (e.g., when
         // transitioning to columns layout). This prevents unwanted newlines
@@ -388,18 +398,19 @@ function shouldInsertColumnBreak(): boolean {
 }
 
 /**
- * Check if component indicates a page break
+ * Check if component starts a new section on a new page.
+ *
+ * A heading's or paragraph's `pageBreak` is not one: it is written on the
+ * paragraph itself (`w:pageBreakBefore`), as Word writes it, so the page
+ * breaks inside the section. A section break there instead gave a
+ * one-section source many sections, and readers lay the two out differently:
+ * LibreOffice keeps a paragraph's space before after a section break and
+ * drops it after a page break.
  */
 function hasPageBreak(component: ComponentDefinition): boolean {
   if (isSectionComponent(component)) {
     // Default to true for section components when pageBreak is undefined
     return component.props?.pageBreak !== false;
-  }
-  if (isHeadingComponent(component)) {
-    return component.props.pageBreak === true;
-  }
-  if (isParagraphComponent(component)) {
-    return component.props.pageBreak === true;
   }
   // Allow TOC components to request a page break as well
   if (isTocComponent(component)) {

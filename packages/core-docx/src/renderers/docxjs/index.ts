@@ -243,7 +243,12 @@ export function buildDocument(
     // paragraph — a two-word line spread edge to edge. `w:doNotExpandShiftReturn`
     // sets that line flush like the last line of a paragraph, the way every
     // reader expects. docx keeps compatibility mode 15 alongside it.
-    compatibility: { doNotExpandShiftReturn: true },
+    compatibility: {
+      doNotExpandShiftReturn: true,
+      ...(ir.settings.compatibilityMode !== undefined
+        ? { version: ir.settings.compatibilityMode }
+        : {}),
+    },
     ...(ir.numbering.length > 0
       ? { numbering: { config: ir.numbering.map(numberingConfig) } }
       : {}),
@@ -571,6 +576,10 @@ function sectionOptions(
   const options: Record<string, unknown> = {
     properties: {
       ...(section.properties.type ? { type: section.properties.type } : {}),
+      // Without it Word never shows the first-page header and footer.
+      ...(section.properties.titlePage !== undefined
+        ? { titlePage: section.properties.titlePage }
+        : {}),
       page: {
         // Orientation is implied by the width/height pair, which is how the
         // pre-IR writer expressed it; stating it as well changes `w:pgSz`.

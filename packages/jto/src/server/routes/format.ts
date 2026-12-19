@@ -32,6 +32,9 @@ import {
 } from '../services/libreoffice-converter.js';
 import { inlineTemplateMedia } from '../services/template-media-inliner.js';
 
+/** A theme name the import route accepts: one the playground can file. */
+const IMPORT_THEME_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,79}$/;
+
 /**
  * Re-throw as a 400 when the failure is the document's fault, not the server's.
  *
@@ -408,6 +411,99 @@ export function createFormatRouter(adapter: FormatAdapter) {
         }
       }
     );
+
+    // POST /import (DOCX only)
+    //
+    // Import a Word file as authoring JSON. Returns the document, the theme
+    // derived from the file's styles (named `themeName`, which the document's
+    // `props.theme` already references) and the report of what was
+    // approximated, replaced by a picture or dropped. Images come back inlined
+    // as data URLs, so the result previews and generates with no extra step.
+    router.post(
+      '/import',
+      bodyLimit({
+        // Multipart framing adds a small amount around the configured file cap.
+        maxSize: config.requestLimits.maxImportFileSize + 64 * 1024,
+        onError: () => {
+          throw new HTTPException(413, { message: 'Request body too large' });
+        },
+      }),
+      rateLimiter({
+        limit: process.env.NODE_ENV === 'production' ? 20 : 1000,
+        window: 15 * 60 * 1000,
+        trustProxy: config.rateLimit.trustProxy,
+      }),
+      async (c) => {
+        const requestId = c.get('requestId');
+        const meta = () => ({ timestamp: new Date().toISOString(), requestId });
+
+        const body = await c.req.parseBody();
+        const file = body.file;
+        if (!file || typeof file === 'string') {
+          throw new HTTPException(400, { message: 'No DOCX file provided' });
+        }
+        if (file.size === 0) {
+          throw new HTTPException(400, { message: 'DOCX file is empty' });
+        }
+        if (file.size > config.requestLimits.maxImportFileSize) {
+          throw new HTTPException(413, {
+            message: `File exceeds ${config.requestLimits.maxImportFileSize} bytes`,
+          });
+        }
+        if (!(file.name || '').toLowerCase().endsWith('.docx')) {
+          throw new HTTPException(400, { message: 'Expected a DOCX file' });
+        }
+        const themeName = body.themeName;
+        if (
+          themeName !== undefined &&
+          (typeof themeName !== 'string' ||
+            !IMPORT_THEME_NAME_PATTERN.test(themeName))
+        ) {
+          throw new HTTPException(400, {
+            message:
+              'themeName must be lowercase letters, digits, "-" or "_", at most 80 characters',
+          });
+        }
+
+        try {
+          const { importDocx } = await import('@json-to-office/core-docx');
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const { document, theme, report } = await importDocx(bytes, {
+            ...(themeName ? { themeName } : {}),
+            limits: { maxArchiveBytes: config.requestLimits.maxImportFileSize },
+          });
+          return c.json({
+            success: true,
+            data: { document, theme, report },
+            meta: meta(),
+          });
+        } catch (error) {
+          // Matched on the code, not `instanceof`: the class crosses a
+          // dynamic-import boundary.
+          const code = (error as { code?: unknown } | undefined)?.code;
+          if (typeof code === 'string' && code.startsWith('E_IMPORT_')) {
+            const status =
+              code === 'E_IMPORT_TOO_LARGE' ||
+              code === 'E_IMPORT_COMPRESSION_RATIO'
+                ? 413
+                : 400;
+            return c.json(
+              {
+                success: false,
+                error: (error as Error).message,
+                code,
+                meta: meta(),
+              },
+              status
+            );
+          }
+          logger.error('Document import failed', { error, requestId });
+          throw new HTTPException(500, {
+            message: 'Internal server error during document import',
+          });
+        }
+      }
+    );
   }
 
   // POST /preview/libreoffice
@@ -521,10 +617,11 @@ export function createFormatRouter(adapter: FormatAdapter) {
   router.post(
     '/preview/libreoffice-from-json',
     bodyLimit({
-      // Doc JSON + custom themes. 16 MB accommodates real-world docs that
-      // inline base64 image assets (logos, screenshots, chart images); the
-      // earlier 2 MB cap rejected legitimate payloads with 413.
-      maxSize: 16 * 1024 * 1024,
+      // Doc JSON + custom themes, up to the process-wide body cap. Documents
+      // inline their pictures as base64: an imported Word report of photographs
+      // is past 20 MB of JSON, and the earlier 2 MB and 16 MB caps rejected
+      // such payloads with 413.
+      maxSize: config.requestLimits.maxBodySize,
       onError: () => {
         throw new HTTPException(413, { message: 'Request body too large' });
       },

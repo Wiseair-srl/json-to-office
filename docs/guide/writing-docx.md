@@ -63,6 +63,7 @@ jto docx generate report.docx.json -o report.docx
 - `\n` for line breaks within one paragraph
 - `[link text](https://example.com)` for hyperlinks
 - `[@id]` for a cross-reference to a numbered heading or list item
+- `[text]{attributes}` for local formatting, described under [Inline spans](#inline-spans)
 - `{PLACEHOLDER}` for dynamic content
 
 The built-in placeholders are `{PAGE}` (current page number), `{TOTAL_PAGES}`, `{DATE}`, `{DATETIME}`, and `{YEAR}`. Unknown placeholders are left in the text as-is, so stray braces will not break a render.
@@ -76,6 +77,65 @@ The built-in placeholders are `{PAGE}` (current page number), `{TOTAL_PAGES}`, `
   }
 }
 ```
+
+### Inline spans
+
+Bold, italic and links cover most prose. For everything else that applies to a few words inside a paragraph (a colour, a size, a superscript), wrap the words in a span:
+
+```text
+[text]{attributes}
+```
+
+```json
+{
+  "name": "paragraph",
+  "props": {
+    "text": "The value [exceeds the limit]{.warning} at [12 µg/m]{color=C00000}[3]{color=C00000 script=super}."
+  }
+}
+```
+
+There are two kinds of attribute, and they can be mixed in one block:
+
+- `{.name}` applies a **character style** from the theme's `characterStyles`. This is the form to prefer: the formatting has one name and one definition, and changing the theme changes every span.
+- `{key=value}` is direct formatting.
+
+| Key         | Value                                                         |
+| ----------- | ------------------------------------------------------------- |
+| `color`     | Hex colour or theme colour name                               |
+| `highlight` | A Word highlight colour, such as `yellow`                     |
+| `shade`     | Background colour behind the text                             |
+| `size`      | Font size in points                                           |
+| `font`      | Font family (quote a name with spaces: `font="Arial Narrow"`) |
+| `underline` | `true`, or a Word underline type such as `double`             |
+| `strike`    | `true` or `double`                                            |
+| `script`    | `super` or `sub`                                              |
+| `caps`      | `small` or `all`                                              |
+| `spacing`   | Letter spacing in points; negative condenses                  |
+| `scale`     | Horizontal scale in percent                                   |
+| `lang`      | Proofing language, such as `fr-FR`                            |
+| `noproof`   | `true` to exclude the words from spelling and grammar         |
+
+A character style takes the same keys, plus `bold` and `italic`:
+
+```json
+{
+  "characterStyles": {
+    "warning": { "color": "#C00000", "bold": true },
+    "unit": { "size": 9, "caps": "small" }
+  }
+}
+```
+
+A few rules keep the syntax predictable:
+
+- Spans do not nest. Word runs are flat, so two adjacent spans always say the same thing as a nested one would.
+- Decorators and placeholders work inside a span: `[**12** of {TOTAL_PAGES}]{color=primary}`.
+- A span can wrap a link: `[[the report](https://example.com)]{.warning}`.
+- Bold and italic are written with `*` and `**`, not as attributes, so there is one way to say each thing.
+- When several things format the same words, the strongest wins: paragraph style, then the paragraph's `font`, then the character style, then direct attributes, then decorators.
+- An unknown key or an unknown style name is a validation error that names the node. It never ends up as literal text in the document.
+- To write a literal `[x]{.y}`, escape the brackets: `\\[x\\]{.y}` in JSON.
 
 ### Internal links and bookmarks
 

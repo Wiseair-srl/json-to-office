@@ -41,6 +41,12 @@ export const createReportPropsSchema = (_componentRef?: TSchema) =>
         })
       ),
       fontRegistry: Type.Optional(FontRegistrySchema),
+      embedFonts: Type.Optional(
+        Type.Boolean({
+          description:
+            'Embed the document\'s registered fonts in the file, as Word\'s "Embed fonts in the file" does: the same as the `embed` font export mode, used when the caller names no mode. A mode the caller names wins. Set on a document imported from a .docx that embeds its fonts',
+        })
+      ),
       componentDefaults: Type.Optional(ComponentDefaultsSchema),
       language: Type.Optional(
         Type.String({
@@ -62,6 +68,20 @@ export const createReportPropsSchema = (_componentRef?: TSchema) =>
           description:
             "Mirror the margins on facing pages, for a document printed on both sides of the paper: a page's `left` margin is then its inside margin, next to the binding, and `right` its outside one, and the `gutter` is on the inside too. Odd pages are right-hand pages. Applies to the whole document",
         })
+      ),
+      compatibilityMode: Type.Optional(
+        Type.Union(
+          [
+            Type.Literal(11),
+            Type.Literal(12),
+            Type.Literal(14),
+            Type.Literal(15),
+          ],
+          {
+            description:
+              "Word's compatibility mode (11 Word 2003, 12 Word 2007, 14 Word 2010, 15 Word 2013 and later). It changes how lines break and how tables and spacing lay out, so a document imported from an older file keeps its look by keeping its mode. Defaults to 15",
+          }
+        )
       ),
       metadata: Type.Optional(
         Type.Object(

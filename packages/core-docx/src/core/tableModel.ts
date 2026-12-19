@@ -45,7 +45,11 @@ import { pointsToTwips } from '../styles/utils/styleHelpers';
  * Authoring shapes
  * ------------------------------------------------------------------ */
 
-export type TableCellContent = string | ComponentDefinition;
+/** One paragraph of a cell: text, or a component. */
+export type TableCellItem = string | ComponentDefinition;
+
+/** What a cell holds: one item, or several paragraphs, one per item. */
+export type TableCellContent = TableCellItem | TableCellItem[];
 
 export type TableFontConfig = {
   family?: string;
@@ -54,6 +58,9 @@ export type TableFontConfig = {
   fontWeight?: number;
   italic?: boolean;
   underline?: boolean;
+  case?: 'none' | 'upper' | 'smallCaps';
+  characterSpacing?: { type: 'condensed' | 'expanded'; value: number };
+  scale?: number;
   /** Line spacing of the cell's paragraph; overrides the theme's tableCell style. */
   lineSpacing?: LineSpacing;
 };
@@ -70,6 +77,9 @@ export type Padding =
   | number
   | { bottom?: number; top?: number; right?: number; left?: number };
 
+/** Space before and after a cell's paragraph, in points. */
+export type CellSpacing = { before?: number; after?: number };
+
 export type CellDefaults = {
   color?: string;
   backgroundColor?: string;
@@ -79,6 +89,7 @@ export type CellDefaults = {
   borderColor?: BorderColor;
   borderSize?: BorderSize;
   padding?: Padding;
+  spacing?: CellSpacing;
   height?: number;
 };
 
@@ -120,6 +131,7 @@ export type TableSource<TComment, TRevision, TRowRevision> = {
   rows?: {
     revision?: TRowRevision;
     cantSplit?: boolean;
+    keepNext?: boolean;
     tableHeader?: boolean;
   }[];
   keepInOnePage?: boolean;
@@ -156,7 +168,10 @@ export interface ResolvedBorder {
 }
 
 export interface ResolvedCell<TComment, TRevision> {
-  content?: TableCellContent;
+  /** What the cell holds, when it is one item. */
+  content?: TableCellItem;
+  /** What the cell holds, when it is several paragraphs: one per item. */
+  items?: TableCellItem[];
   comment?: TComment;
   revision?: TRevision;
   /** Text colour: hex, `auto`, or undefined to inherit the table style. */
@@ -169,6 +184,12 @@ export interface ResolvedCell<TComment, TRevision> {
   borders: ResolvedSides<ResolvedBorder>;
   /** Points, per side. Absent when no layer asked for padding. */
   padding?: ResolvedSides<number>;
+  /**
+   * Space before and after the cell's paragraph, in points, each from the
+   * nearest layer that states it. Absent when none does: the theme's tableCell
+   * style decides.
+   */
+  spacing?: CellSpacing;
   /**
    * A cell the source never wrote, kept only so the grid stays rectangular.
    *
@@ -368,6 +389,26 @@ function statedSides(
     bottom: stated('bottom'),
     left: stated('left'),
   };
+}
+
+/** Space before and after, each side from the nearest layer stating it. */
+function mergeSpacing(
+  ...layers: (CellSpacing | undefined)[]
+): CellSpacing | undefined {
+  const before = layers.find((l) => l?.before !== undefined)?.before;
+  const after = layers.find((l) => l?.after !== undefined)?.after;
+  if (before === undefined && after === undefined) return undefined;
+  return {
+    ...(before !== undefined ? { before } : {}),
+    ...(after !== undefined ? { after } : {}),
+  };
+}
+
+/** A cell's content as the resolved cell holds it: one item, or items. */
+function contentOf(
+  content: TableCellContent
+): { content: TableCellItem } | { items: TableCellItem[] } {
+  return Array.isArray(content) ? { items: content } : { content };
 }
 
 /**
@@ -650,6 +691,11 @@ function mergeCellDefaults(
       columnDef?.padding,
       tableDef?.padding
     ),
+    spacing: mergeSpacing(
+      cellDef?.spacing,
+      columnDef?.spacing,
+      tableDef?.spacing
+    ),
     height: cellDef?.height ?? columnDef?.height ?? tableDef?.height,
   };
 }
@@ -747,6 +793,12 @@ function mergeHeaderCellDefaults(
       headerTableDef?.padding,
       columnDef?.padding,
       tableDef?.padding
+    ),
+    spacing: mergeSpacing(
+      headerDef?.spacing,
+      headerTableDef?.spacing,
+      columnDef?.spacing,
+      tableDef?.spacing
     ),
     height:
       headerDef?.height ??
@@ -864,7 +916,9 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
   const header: ResolvedRow<TComment, TRevision, TRowRevision> = {
     isHeader: true,
     height: tallest(headerMerges.map((m) => m.height)),
-    keepNext: source.keepInOnePage === true,
+    // The header goes with the first row when that row is kept with the next.
+    keepNext:
+      source.keepInOnePage === true || source.rows?.[0]?.keepNext === true,
     cells: columns.map((column, colIndex) => {
       const merged = headerMerges[colIndex];
       const position = {
@@ -876,7 +930,7 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
       };
       return {
         ...(column.header?.content !== undefined
-          ? { content: column.header.content }
+          ? contentOf(column.header.content)
           : {}),
         ...(column.header?.comment !== undefined
           ? { comment: column.header.comment }
@@ -891,6 +945,7 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
         font: merged.font,
         borders: borders(merged, position),
         ...(merged.padding ? { padding: merged.padding } : {}),
+        ...(merged.spacing ? { spacing: merged.spacing } : {}),
       };
     }),
   };
@@ -930,7 +985,8 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
       ),
       keepNext:
         (source.keepInOnePage === true && !isLastRow) ||
-        (isLastRow && source.keepNext === true),
+        (isLastRow && source.keepNext === true) ||
+        rowProps?.keepNext === true,
       ...(rowProps?.cantSplit !== undefined
         ? { cantSplit: rowProps.cantSplit }
         : {}),
@@ -961,7 +1017,7 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
           };
         }
         return {
-          ...(cell.content !== undefined ? { content: cell.content } : {}),
+          ...(cell.content !== undefined ? contentOf(cell.content) : {}),
           ...(cell.comment !== undefined ? { comment: cell.comment } : {}),
           ...(cell.revision !== undefined ? { revision: cell.revision } : {}),
           color: merged.color,
@@ -971,6 +1027,8 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
           font: merged.font,
           borders: borders(merged, position),
           ...(merged.padding ? { padding: merged.padding } : {}),
+          ...(merged.spacing ? { spacing: merged.spacing } : {}),
+          ...(merged.spacing ? { spacing: merged.spacing } : {}),
         };
       }),
     };

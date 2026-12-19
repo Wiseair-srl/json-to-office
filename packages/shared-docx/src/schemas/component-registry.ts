@@ -206,6 +206,16 @@ export const STANDARD_COMPONENTS_REGISTRY: readonly StandardComponentDefinition[
         // checker — report malformed entries too.
         { path: ['header'], arity: 'component-array', reportStructure: true },
         { path: ['footer'], arity: 'component-array', reportStructure: true },
+        {
+          path: ['firstPageHeader'],
+          arity: 'component-array',
+          reportStructure: true,
+        },
+        {
+          path: ['firstPageFooter'],
+          arity: 'component-array',
+          reportStructure: true,
+        },
       ],
       hasChildren: true,
       allowedChildren: FLOW_CHILDREN,
@@ -310,6 +320,8 @@ export const STANDARD_COMPONENTS_REGISTRY: readonly StandardComponentDefinition[
           reportStructure: false,
           components: TABLE_CELL_COMPONENTS,
         },
+        // A cell of several paragraphs holds strings and paragraphs; the deep
+        // validator checks each paragraph's props (`collectUnsupportedCellContent`).
       ],
       hasChildren: false,
       category: 'content',

@@ -25,6 +25,7 @@ export interface ProcessedDocument {
   trackRevisions?: boolean;
   /** Mirror the margins of facing pages, for printing on both sides */
   mirrorMargins?: boolean;
+  compatibilityMode?: number;
   /** Default document language (BCP-47) applied to docDefaults proofing */
   language?: string;
 }
@@ -43,6 +44,8 @@ export interface DocumentMetadata {
 export interface ProcessedSection {
   components: ComponentDefinition[];
   header?: ComponentDefinition[] | 'linkToPrevious';
+  firstPageHeader?: ComponentDefinition[];
+  firstPageFooter?: ComponentDefinition[];
   footer?: ComponentDefinition[] | 'linkToPrevious';
   /** True if this section originates from an explicit Section component */
   isExplicitSection?: boolean;
@@ -156,6 +159,7 @@ export async function processResolvedDocument(
     themeName,
     trackRevisions: document.props.trackRevisions,
     mirrorMargins: document.props.mirrorMargins,
+    compatibilityMode: document.props.compatibilityMode,
     language: document.props.language,
   };
 }
@@ -213,6 +217,8 @@ export async function extractSections(
         components: sectionComponents,
         header: component.props?.header,
         footer: component.props?.footer,
+        firstPageHeader: component.props?.firstPageHeader,
+        firstPageFooter: component.props?.firstPageFooter,
         isExplicitSection: true,
         // Page break is handled at layout level (sections render no title of
         // their own — a visible title is an explicit heading child; the

@@ -84,21 +84,19 @@ const FULL_VALID_FONT: Json = {
   fontWeight: 600,
   italic: true,
   underline: true,
+  case: 'upper',
+  characterSpacing: { type: 'expanded', value: 20 },
+  scale: 90,
   lineSpacing: { type: 'exactly', value: 12 },
 };
 
 // Shapes both sides must refuse: properties the cell font does not have
-// (`color` lives on the cell, not its font; `spacing`/`characterSpacing`/
-// `scale` are paragraph-font-only), malformed lineSpacing, and junk.
+// (`color` lives on the cell, not its font; `spacing` is paragraph-only),
+// malformed lineSpacing, and junk.
 const INVALID_FONTS: Record<string, Json> = {
   'unknown property': { size: 9, bogus: 1 },
   'font-level color': { size: 9, color: '#FF0000' },
   'paragraph-only spacing': { size: 9, spacing: { after: 4 } },
-  'paragraph-only characterSpacing': {
-    size: 9,
-    characterSpacing: { type: 'expanded', value: 20 },
-  },
-  'paragraph-only scale': { size: 9, scale: 90 },
   'lineSpacing with unknown key': {
     lineSpacing: { type: 'exactly', value: 12, bogus: 1 },
   },

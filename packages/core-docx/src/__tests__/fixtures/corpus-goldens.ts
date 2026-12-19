@@ -26,8 +26,10 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '7d46cb938b1931db3481cb53f7e9f348cdbfdd7e39a5be4d3d307d9f012cdd99',
   'blocks/report-data-fallback':
     '6e92f4b61c69208d23f3d7b77ea78e21951f740e585ea89119434dcbb91fb1f6',
+  // Moved: its empty table cells now carry their font on the paragraph mark
+  // as well, which is what gives an empty line its height in Word.
   'blocks/report-chrome-fallback':
-    '34adb4eb4a35ec54f7fa77cfdde4039d4e03d1f8fda79c3f8e7632d4db599b79',
+    '9463547460dcb9e4c9e5684d29dd90a95d2076e10fc145b13a237bf6989d2dd0',
   'blocks/report-chrome-consulting':
     'a47f55e3069fba1bbfe04f51b37bc67410e5b10478c0d3a16b0f88fbe7fcdc65',
   'blocks/key-takeaways-fallback':
@@ -52,8 +54,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '3dcf161e79fa51e37fc5d2a162824d9118b2a3d05bce89ff0f91a574e28289f7',
   'text/tab-stops':
     '5dbffa4f94636c22fa4645b67c7157d51fd976f75ead18a8918897eb8b2d9fca',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'text/breaks-and-keeps':
-    '979782ff098d3c038a693a5b6d6ebbe4bc801d7b7ced5dde29904a826ff77369',
+    '5aa34e8139b6c51aee2fb8d95b6fb834c89fd9f09ec0bec68afe83139d50b1ed',
   'text/column-break':
     'aea74c2f9cebb3b32e098b07d66520e7dca0efad9dc8981ac07f1ec67ee0509e',
   'text/alignment':
@@ -98,8 +101,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '0f9cea4152bd6433eb9d03662275267088e4639574b703979a4b1fb3df438301',
   'text/floating-frame':
     '4b8e5c230ca06336a7decf32b55bb2d4a717886b9903c1418e803aa57f815102',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'text/all-features-combined':
-    'f1a8183111f96164b8e87d512f2dc8424f64796c9c75487722387d1e1102bc06',
+    'e2bcd26fa4540217b157f0c983045441ebaf3ed7a8f5a405cb1b9f56c2c163b7',
   'structure/minimal':
     'fa148117d89428733a215a21f7948cc66234efa685a6129afae3d20896703d51',
   'structure/metadata-full':
@@ -172,8 +176,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '515ef5f0e7a6c1eeacfa735b4a5a0b640095d35cb630c55b0d0d3b58a3f252d2',
   'headings/paragraph-properties':
     'bb85d487db02b8689e6bae143f4763ab7708df025154baccb56a22d389e0a9d7',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'headings/pagination-breaks':
-    '3da3202bcb2aa38e2ead4e29f1f458673d1f32e2db611e9dc7017af225fd9496',
+    'eb177416512d4bc6d185d97281e4462332e012c12fc730cfbdfed3300116a54e',
   'headings/proofing':
     '49f6559a7b71c595e9d0596aa31437bd24f7d8b2c68e7cedbed9e8eb8c54f1e1',
   'headings/numbering-nested-levels':
@@ -418,8 +423,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '0ef69f588a56f456cb64af660e4f987ab33b279fa093d829340557e8b917a518',
   'blocks/image-floating-percent-metrics':
     '66576b7508c608a05c41af4cf48b08782776cbc7e0854861da6cb3f3c538451d',
+  // Moved: a page- or margin-placed floating image anchors in the paragraph before it, not an empty one.
   'blocks/image-floating-wrap-variants':
-    'dfb3426d3e25cbad5ede66519b509731bca899130c15ee50526fb494748ba96c',
+    'cc7dfc2ff5766704573c4cf2ba7442a8081db8dc157ba17b03b4a0ce012239dc',
   'blocks/image-floating-rotation-and-visibility':
     '5e5b28ca99d5b6963622f5c1fca3667e392ce851129c6d50d3564649b9b4ffb2',
   'blocks/image-floating-with-caption':
@@ -582,8 +588,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '5f0ecf3698db0dccf3b15bc343b195ddb4cfd83ba96e54879b71453f97fb5bed',
   'theme/no-proof-words':
     'ab59514ce2bb03301afe7c0277f47c15bf8f65e87d14533c8aa6c43febee30d2',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'theme/example-practice-note':
-    '140a9dbc4ba7e81f8d24b78a96543e7e7b54f553be9eee81c7bed50e5ee421f0',
+    'bb93546047a9d2a1ba95d2550b61345cae77fe4757dab9baedbef06c5513818a',
   'theme/example-field-review':
     '774a98d86ad5f162a6ebfe458c1237a27f96ea128e5edb753191adc3121ba6d2',
   'chart/column-configured':

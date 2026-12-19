@@ -191,3 +191,52 @@ describe('what a table cell holds', () => {
     ]);
   });
 });
+
+describe('a table cell of several paragraphs', () => {
+  it('accepts strings and paragraphs, one per item', () => {
+    const content = [
+      'Label',
+      { name: 'paragraph', props: { text: 'Body', spacing: { before: 4 } } },
+    ];
+    const result = validateDocument(
+      tableDocument({ header: { content }, cells: [{ content }] })
+    );
+    expect(result.errors).toEqual([]);
+  });
+
+  it('refuses any other component among the items', () => {
+    const result = validateDocument(
+      tableDocument({
+        cells: [
+          {
+            content: ['Label', { name: 'image', props: { path: 'logo.png' } }],
+          },
+        ],
+      })
+    );
+    expect(
+      result.errors
+        .filter((e) => e.code === 'unsupported_cell_content')
+        .map((e) => e.path)
+    ).toEqual([`${CELL}/1`]);
+  });
+
+  it("checks the props of a paragraph item as a paragraph's", () => {
+    const result = validateDocument(
+      tableDocument({
+        cells: [
+          {
+            content: [
+              'Label',
+              { name: 'paragraph', props: { text: 'Body', spacing: 'x' } },
+            ],
+          },
+        ],
+      })
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((e) => e.path)).toContain(
+      `${CELL}/1/props/spacing`
+    );
+  });
+});

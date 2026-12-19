@@ -68,6 +68,7 @@ export default defineConfig({
             { text: 'Themes & styling', link: '/guide/themes' },
             { text: 'Fonts', link: '/guide/fonts' },
             { text: 'Charts', link: '/guide/charts' },
+            { text: 'Importing Word documents', link: '/guide/importing-docx' },
           ],
         },
         {

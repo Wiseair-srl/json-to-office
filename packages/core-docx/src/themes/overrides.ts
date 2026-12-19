@@ -7,6 +7,7 @@ import type { ThemeConfig } from '../styles';
 import { mergeWithDefaults, type DesignSystem } from '@json-to-office/shared';
 
 export interface ThemeOverrides extends DesignSystem {
+  characterStyles?: ThemeConfig['characterStyles'];
   colors?: Partial<ThemeConfig['colors']>;
   fonts?: Partial<ThemeConfig['fonts']>;
   styles?: ThemeConfig['styles'];
@@ -38,6 +39,13 @@ export function applyThemeOverrides(
     styles[name] = { ...styles[name], ...(def as object) };
   }
 
+  const characterStyles: Record<string, object> = {
+    ...(theme.characterStyles ?? {}),
+  };
+  for (const [name, def] of Object.entries(overrides.characterStyles ?? {})) {
+    characterStyles[name] = { ...characterStyles[name], ...(def as object) };
+  }
+
   return {
     ...theme,
     ...Object.fromEntries(
@@ -53,5 +61,6 @@ export function applyThemeOverrides(
     colors: { ...theme.colors, ...(overrides.colors ?? {}) },
     fonts,
     ...(Object.keys(styles).length > 0 && { styles }),
+    ...(Object.keys(characterStyles).length > 0 && { characterStyles }),
   };
 }

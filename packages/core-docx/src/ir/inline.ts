@@ -18,8 +18,15 @@
  * — see `containsUnsupportedSyntax`.
  */
 
-import { inlineMathSpans } from '@json-to-office/shared-docx';
 import { normalizeUnicodeText } from '../utils/unicode';
+import {
+  InlineSpanError,
+  inlineMathSpans,
+  parseSpanAttributes,
+  scanSpans,
+  spansOutsideLinkTargets,
+  type InlineSpan,
+} from '@json-to-office/shared-docx';
 import type { DocxIrInline, DocxIrRunFormatting, DocxIrTextRun } from './types';
 
 function escapeRegExp(value: string): string {
@@ -228,9 +235,41 @@ export function containsUnsupportedSyntax(text: string): string | undefined {
   return undefined;
 }
 
+/** A character style a `{.name}` span resolved to. */
+export interface CharacterStyleResolution {
+  /** The Word style id the run points at. */
+  styleId: string;
+  /** What the style sets, stated on the run so it beats the paragraph's font. */
+  formatting: DocxIrRunFormatting;
+}
+
 export interface ParseInlineOptions {
   /** Formatting every run starts from. */
   base: DocxIrRunFormatting;
+  /**
+   * Resolve the style a `[text]{.name}` span names. Returning nothing makes
+   * the span an error: a style that does not exist is a mistake, not text.
+   */
+  resolveCharacterStyle?: (
+    name: string
+  ) => CharacterStyleResolution | undefined;
+  /** Resolve a span colour that is not hex, such as a theme token, to hex. */
+  resolveSpanColor?: (value: string) => string | undefined;
+  /** @internal The spans cut out of the text being parsed, by token index. */
+  spanTable?: readonly InlineSpan[];
+  /** @internal `inside`: parsing a span's own text, where a span is an error. */
+  spanScan?: 'off' | 'inside';
+  /**
+   * @internal Whether a span's own text may hold `\(…\)` formulas: the text's
+   * `math`, kept apart because the prose around a formula is parsed with
+   * `math` off and the spans in it are parsed from there.
+   */
+  spanMath?: boolean;
+  /**
+   * @internal The run formatting keys the enclosing span states, through its
+   * attributes or its character style: a field inside the span shows them too.
+   */
+  spanKeys?: ReadonlySet<string>;
   /**
    * Lower `[text](target)` into hyperlink nodes.
    *
@@ -305,6 +344,33 @@ export function parseInline(
   text: string,
   options: ParseInlineOptions
 ): DocxIrInline[] {
+  if (options.spanScan !== 'off') {
+    const found = findSpans(text, options);
+    // A span in a link's destination or title is characters, not a span: the
+    // link parser puts it back as written, so it holds nothing.
+    const nested =
+      options.spanScan === 'inside' ? spansOutsideLinkTargets(text, found) : [];
+    if (nested.length > 0) {
+      throw new InlineSpanError(
+        'A span cannot hold another span; write adjacent spans instead',
+        nested[0].raw
+      );
+    }
+    // Inside a span, what is left sits in link metadata: cut out all the same,
+    // so the math pass cannot read a formula there, and put back as written by
+    // the link parser. Without links nothing would put it back, so it stays.
+    if (
+      found.length > 0 &&
+      (options.spanScan !== 'inside' || options.hyperlinks)
+    ) {
+      return parseInline(withSpanTokens(text, found), {
+        ...options,
+        spanScan: 'off',
+        spanTable: found,
+        spanMath: options.math,
+      });
+    }
+  }
   if (options.math) {
     const spans = inlineMathSpans(text);
     if (spans.length > 0) return parseAroundMath(text, spans, options);
@@ -323,6 +389,215 @@ export function parseInline(
   }
   if (options.hyperlinks) return parseLinks(normalized, options);
   return parseDecorated(normalized, options);
+}
+
+/**
+ * Marks where a span was cut out of the text: this character, the span's index
+ * in the table, then `;`. An authored occurrence is guarded with `x`, the same
+ * way `encodeEscapes` guards its own sentinel, so decoding never mistakes one.
+ */
+const SPAN_TOKEN = '\uE001';
+
+function findSpans(text: string, options: ParseInlineOptions): InlineSpan[] {
+  if (!text.includes(']{')) return [];
+  return scanSpans(text, options.math ? inlineMathSpans(text) : []);
+}
+
+/** True when the text carries a `[text]{attributes}` span. */
+export function containsSpan(text: string): boolean {
+  return scanSpans(text).length > 0;
+}
+
+/**
+ * `text` with each span swapped for a token.
+ *
+ * Swapped rather than split on, so everything around a span still parses as
+ * one string: a `**` pair may open before a span and close after it.
+ */
+function withSpanTokens(text: string, spans: readonly InlineSpan[]): string {
+  const guard = (piece: string): string =>
+    piece.split(SPAN_TOKEN).join(`${SPAN_TOKEN}x`);
+  let out = '';
+  let at = 0;
+  for (const [index, span] of spans.entries()) {
+    out += `${guard(text.slice(at, span.start))}${SPAN_TOKEN}${index};`;
+    at = span.end;
+  }
+  return out + guard(text.slice(at));
+}
+
+/**
+ * Emit a leaf of text that may hold span tokens: the text between them as it
+ * always was, and each span parsed on its own with its formatting folded in.
+ */
+function pushLeaf(
+  out: DocxIrInline[],
+  text: string,
+  formatting: DocxIrRunFormatting | undefined,
+  options: ParseInlineOptions
+): void {
+  const table = options.spanTable;
+  if (!table || !text.includes(SPAN_TOKEN)) {
+    pushWords(out, text, formatting, options);
+    return;
+  }
+  let literal = '';
+  const flush = (): void => {
+    if (literal) pushWords(out, literal, formatting, options);
+    literal = '';
+  };
+  for (let at = 0; at < text.length; at += 1) {
+    if (text[at] !== SPAN_TOKEN) {
+      literal += text[at];
+      continue;
+    }
+    if (text[at + 1] === 'x') {
+      literal += SPAN_TOKEN;
+      at += 1;
+      continue;
+    }
+    const end = text.indexOf(';', at);
+    const span =
+      end === -1 ? undefined : table[Number(text.slice(at + 1, end))];
+    if (!span) {
+      literal += text[at];
+      continue;
+    }
+    flush();
+    out.push(...parseSpan(span, formatting, options));
+    at = end;
+  }
+  flush();
+}
+
+/**
+ * One span as nodes.
+ *
+ * Weakest to strongest: the formatting around the span, the character style,
+ * the direct attributes, then any decorator inside. The style's formatting is
+ * stated on the run as well as named, because direct formatting beats a
+ * character style in Word and the paragraph's font is already direct.
+ */
+function parseSpan(
+  span: InlineSpan,
+  surrounding: DocxIrRunFormatting | undefined,
+  options: ParseInlineOptions
+): DocxIrInline[] {
+  const attributes = parseSpanAttributes(span.attributes, span.raw, {
+    resolveColor: options.resolveSpanColor,
+  });
+  let style: CharacterStyleResolution | undefined;
+  if (attributes.styleName !== undefined) {
+    style = options.resolveCharacterStyle?.(attributes.styleName);
+    if (!style) {
+      throw new InlineSpanError(
+        `Unknown character style "${attributes.styleName}"`,
+        span.raw
+      );
+    }
+  }
+  const statesColor =
+    attributes.formatting.color !== undefined ||
+    style?.formatting.color !== undefined;
+  const nodes = parseInline(span.inner, {
+    ...options,
+    base: {
+      ...surrounding,
+      ...style?.formatting,
+      ...attributes.formatting,
+      ...clearedStyleFlags(attributes.formatting, style),
+    },
+    // A colour the author stated on the span is not the paragraph's to recolour.
+    boldColor: statesColor ? undefined : options.boldColor,
+    math: options.spanMath ?? options.math,
+    spanTable: undefined,
+    spanScan: 'inside',
+    spanMath: undefined,
+    spanKeys: new Set([
+      ...Object.keys(style?.formatting ?? {}),
+      ...Object.keys(attributes.formatting),
+    ]),
+  });
+  return style ? withStyleId(nodes, style.styleId) : nodes;
+}
+
+/** The on/off flags a span can clear with `none` (or `strike=double`). */
+const CLEARABLE_FLAGS = [
+  'strike',
+  'doubleStrike',
+  'superScript',
+  'subScript',
+  'smallCaps',
+  'allCaps',
+] as const;
+
+/**
+ * An explicit `false` for each flag the span clears and its character style
+ * sets. Leaving the flag unset would not clear it: the run still names the
+ * style, and Word applies the style's flag to it.
+ */
+function clearedStyleFlags(
+  formatting: object,
+  style: CharacterStyleResolution | undefined
+): DocxIrRunFormatting {
+  const out: DocxIrRunFormatting = {};
+  if (!style) return out;
+  for (const flag of CLEARABLE_FLAGS) {
+    if (
+      flag in formatting &&
+      (formatting as Record<string, unknown>)[flag] === undefined &&
+      style.formatting[flag]
+    ) {
+      out[flag] = false;
+    }
+  }
+  return out;
+}
+
+/**
+ * `text` with each span token put back as the span the author wrote.
+ *
+ * For the parts of a link that are not text to draw — its destination and its
+ * title — where a span is just characters.
+ */
+function restoreSpanTokens(
+  text: string,
+  table: readonly InlineSpan[] | undefined
+): string {
+  if (!table || !text.includes(SPAN_TOKEN)) return text;
+  let out = '';
+  for (let at = 0; at < text.length; at += 1) {
+    if (text[at] !== SPAN_TOKEN) {
+      out += text[at];
+      continue;
+    }
+    if (text[at + 1] === 'x') {
+      out += SPAN_TOKEN;
+      at += 1;
+      continue;
+    }
+    const end = text.indexOf(';', at);
+    const span =
+      end === -1 ? undefined : table[Number(text.slice(at + 1, end))];
+    if (!span) {
+      out += text[at];
+      continue;
+    }
+    // Encoded like the text around it, so its escapes decode the same way.
+    out += encodeEscapes(span.raw);
+    at = end;
+  }
+  return out;
+}
+
+function withStyleId(nodes: DocxIrInline[], styleId: string): DocxIrInline[] {
+  return nodes.map((node) => {
+    if (node.kind === 'text') return { ...node, styleId };
+    if (node.kind === 'hyperlink') {
+      return { ...node, children: withStyleId(node.children, styleId) };
+    }
+    return node;
+  });
 }
 
 /** `text` with every `\(…\)` formula cut out: the prose around them. */
@@ -428,6 +703,8 @@ function parsePlaceholders(
         // A field run carries only the character formatting a reader sees on
         // the number itself. Proofing language, scale and letter spacing are
         // properties of prose, and the pipeline has never put them on a field.
+        // Inside a span, the visible formatting the span states is added:
+        // `[{PAGE}]{highlight=yellow}` highlights the page number.
         const formatting = emptyToUndefined({
           fontFamily: options.base.fontFamily,
           sizeHalfPoints: options.base.sizeHalfPoints,
@@ -435,6 +712,7 @@ function parsePlaceholders(
           bold: options.base.bold,
           italic: options.base.italic,
           underline: options.base.underline,
+          ...spanFieldFormatting(options),
         });
         out.push({
           kind: 'field',
@@ -462,6 +740,31 @@ function parsePlaceholders(
 
   if (lastIndex < normalized.length) literal(normalized.slice(lastIndex));
   if (out.length === 0 && normalized) literal(normalized);
+  return out;
+}
+
+/** The visible run formatting a span can put on a field inside it. */
+const SPAN_FIELD_KEYS = [
+  'strike',
+  'doubleStrike',
+  'superScript',
+  'subScript',
+  'smallCaps',
+  'allCaps',
+  'highlight',
+  'shading',
+] as const satisfies ReadonlyArray<keyof DocxIrRunFormatting>;
+
+/** Of `SPAN_FIELD_KEYS`, those the enclosing span states, as resolved. */
+function spanFieldFormatting(options: ParseInlineOptions): DocxIrRunFormatting {
+  const out: DocxIrRunFormatting = {};
+  const keys = options.spanKeys;
+  if (!keys) return out;
+  for (const key of SPAN_FIELD_KEYS) {
+    if (keys.has(key) && options.base[key] !== undefined) {
+      (out as Record<string, unknown>)[key] = options.base[key];
+    }
+  }
   return out;
 }
 
@@ -539,8 +842,9 @@ function parseLinks(
     // sentinel wherever the author escaped a metacharacter inside the URL.
     // Nothing downstream decodes a target — it goes to the relationship as-is —
     // so it has to be decoded here.
-    const titled = TITLED_TARGET.exec(match[2]);
-    const target = decodeEscapes(titled ? titled[1] : match[2]);
+    const destination = restoreSpanTokens(match[2], options.spanTable);
+    const titled = TITLED_TARGET.exec(destination);
+    const target = decodeEscapes(titled ? titled[1] : destination);
     const tooltip = titled
       ? decodeEscapes(titled[2] ?? titled[3] ?? '').trim()
       : '';
@@ -657,7 +961,7 @@ function pushSegment(
       // An empty piece around a tab carries nothing; a line that is *only*
       // empty still needs its run so the break has somewhere to sit.
       if (!segment && tabSegments.length > 1) continue;
-      pushWords(out, segment, formatting, options);
+      pushLeaf(out, segment, formatting, options);
     }
   }
 }

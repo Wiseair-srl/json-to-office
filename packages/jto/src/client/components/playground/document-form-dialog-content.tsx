@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { createTypeBoxResolver } from '../../lib/typebox-resolver';
 import { Button } from '../ui/button';
@@ -19,15 +19,7 @@ import {
   FormDescription,
 } from '../ui/form';
 import { Input } from '../ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '../ui/select';
+import { Combobox, type ComboboxGroup } from '../ui/combobox';
 import { useDocumentsStore } from '../../store/documents-store-provider';
 import { useThemesStore } from '../../store/themes-store-provider';
 import { useChatStore } from '../../store/chat-store-provider';
@@ -53,7 +45,20 @@ import {
   type DocumentFormData,
 } from '../../lib/validation';
 import { FORMAT } from '../../lib/env';
-import { createMinimalTheme } from '@json-to-office/shared-docx';
+import {
+  BUILT_IN_DOCX_THEME_NAMES,
+  createMinimalTheme,
+} from '@json-to-office/shared-docx';
+import { Badge } from '../ui/badge';
+import {
+  MAX_DOCX_IMPORT_BYTES,
+  dedupeThemeName,
+  documentNameFromFile,
+  importDocxFile,
+  themeNameFromDocumentName,
+  type DocxImportReport,
+  type ImportOutcome,
+} from '../../lib/docx-import';
 
 type FileKind = 'document' | 'theme' | 'plugin';
 
@@ -100,6 +105,31 @@ interface DiscoveredItem {
 
 const EMPTY_TEMPLATE_VALUE = '__empty__';
 
+const OUTCOME_LABELS: Record<ImportOutcome, string> = {
+  approximate: 'approximated',
+  rasterize: 'replaced by a picture',
+  drop: 'dropped',
+};
+
+/**
+ * `name`, or `name (2)`, `name (3)`… with its extension kept, whichever no
+ * document uses yet.
+ */
+function uniqueDocumentName(name: string, taken: { name: string }[]): string {
+  const extMatch = name.match(
+    /(\.(pptx|docx)(\.theme)?\.json|\.json|\.component\.ts)$/i
+  );
+  const ext = extMatch ? extMatch[0] : '';
+  const baseName = name.slice(0, name.length - ext.length);
+  let deduped = name;
+  let counter = 1;
+  while (taken.some((d) => d.name === deduped)) {
+    counter++;
+    deduped = `${baseName} (${counter})${ext}`;
+  }
+  return deduped;
+}
+
 function DocumentFormDialogContent({
   mode,
   shouldReset,
@@ -123,6 +153,8 @@ function DocumentFormDialogContent({
   isPlugin?: boolean;
 }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** The footer's "Import .docx…" picker. */
+  const importInput = useRef<HTMLInputElement>(null);
   const [selectedItemContent, setSelectedItemContent] = useState<string | null>(
     null
   );
@@ -145,7 +177,18 @@ function DocumentFormDialogContent({
     closeDocument,
     documentTypes,
   } = useDocumentsStore((state) => state);
-  const { updateTheme, removeTheme } = useThemesStore((state) => state);
+  const { updateTheme, removeTheme, customThemes } = useThemesStore(
+    (state) => state
+  );
+  // Word import: the file picked, and the report shown once it is imported.
+  const canImportDocx =
+    kind === 'document' && mode === 'create' && FORMAT === 'docx';
+  const [isImporting, setIsImporting] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    documentName: string;
+    themeName: string;
+    report: DocxImportReport;
+  } | null>(null);
   const renameBrowserPlugin = useBrowserPluginsStore((s) => s.rename);
   const removeBrowserPlugin = useBrowserPluginsStore((s) => s.remove);
   const renameThreadsForDocument = useChatStore(
@@ -188,6 +231,47 @@ function DocumentFormDialogContent({
 
     return groups;
   }, [discoveredItems]);
+
+  // The combobox's options: the empty starting point, then each location.
+  const templateGroups = useMemo<ComboboxGroup[]>(() => {
+    const groups: ComboboxGroup[] = [
+      {
+        options: [
+          {
+            value: EMPTY_TEMPLATE_VALUE,
+            label:
+              kind === 'plugin'
+                ? `Starter ${FORMAT} component`
+                : `Empty ${kind}`,
+          },
+        ],
+      },
+    ];
+    // Two files of one name are told apart by the folder they sit in.
+    const nameCounts = new Map<string, number>();
+    for (const item of discoveredItems) {
+      nameCounts.set(item.name, (nameCounts.get(item.name) ?? 0) + 1);
+    }
+    const folderOf = (filePath: string) =>
+      filePath.split(/[\\/]/).slice(-3, -1).join('/');
+    for (const [location, items] of Object.entries(groupedItems)) {
+      if (items.length === 0) continue;
+      groups.push({
+        label: location === 'current' ? '📁 Current Directory' : '📦 Project',
+        options: items.map((item) => ({
+          value: item.path,
+          label: item.name,
+          description:
+            (nameCounts.get(item.name) ?? 0) > 1
+              ? folderOf(item.path)
+              : item.title && item.title !== item.name
+                ? item.title
+                : item.description,
+        })),
+      });
+    }
+    return groups;
+  }, [groupedItems, discoveredItems, kind]);
 
   // Convert discovered items to the format expected by the validation schema
   const templates = useMemo(() => {
@@ -304,8 +388,98 @@ function DocumentFormDialogContent({
       setSelectedItemContent(null);
       setTemplateStatus('idle');
       setSelectedPath(defaultTemplatePath);
+      setImportResult(null);
     }
   }, [form, shouldReset]);
+
+  /**
+   * Import the picked Word file: the derived theme is filed as a theme of its
+   * own, named after the document, and the document references it.
+   */
+  const importDocx = async (name: string, file: File) => {
+    let documentName = name.trim();
+    if (!/\.docx\.json$/i.test(documentName)) {
+      documentName = documentName.replace(/\.json$/i, '') + '.docx.json';
+    }
+    documentName = uniqueDocumentName(documentName, documents);
+
+    // A theme name nobody resolves yet: not a built-in, not a theme the
+    // playground holds, not the stem of a theme file that exists.
+    const taken = new Set<string>([
+      ...BUILT_IN_DOCX_THEME_NAMES,
+      ...Object.values(customThemes).map((theme) => theme.name),
+      ...documents
+        .filter((d) => /\.docx\.theme\.json$/i.test(d.name))
+        .map((d) => d.name.replace(/\.docx\.theme\.json$/i, '')),
+    ]);
+    const themeName = dedupeThemeName(
+      themeNameFromDocumentName(documentName),
+      taken
+    );
+    const themeFile = `${themeName}.docx.theme.json`;
+
+    let imported;
+    try {
+      imported = await importDocxFile(file, themeName);
+    } catch (error) {
+      toast({
+        title: `Could not import ${file.name}`,
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // The theme first, so the document's first preview already resolves it.
+    const themeText = JSON.stringify(imported.theme, null, 2);
+    createDocument(themeFile, themeText, { type: 'application/json+theme' });
+    updateTheme(themeFile, themeText);
+    createDocument(documentName, JSON.stringify(imported.document, null, 2), {
+      type: 'application/json+report',
+    });
+    openDocument(documentName);
+
+    if (imported.report.findings.length === 0) {
+      toast({
+        title: `Imported ${documentName}`,
+        description: `Everything was carried over, with theme ${themeName}.`,
+      });
+      postSubmit();
+      return;
+    }
+    setImportResult({ documentName, themeName, report: imported.report });
+  };
+
+  /**
+   * A Word file picked from the footer: imported at once, named after the
+   * file unless the author typed a name for an empty document.
+   */
+  const importPicked = async (file: File | null) => {
+    if (!file) return;
+    if (file.size > MAX_DOCX_IMPORT_BYTES) {
+      toast({
+        title: `${file.name} is too large to import`,
+        description: `The file is larger than ${MAX_DOCX_IMPORT_BYTES / (1024 * 1024)} MB.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+    // A name the author typed is kept; one a picked template filled in is not.
+    const typed =
+      selectedPath === EMPTY_TEMPLATE_VALUE
+        ? form.getValues('name')
+        : undefined;
+    const name = typed || documentNameFromFile(file.name);
+    form.setValue('name', name);
+    setIsSubmitting(true);
+    setIsImporting(true);
+    try {
+      await importDocx(String(name), file);
+    } finally {
+      setIsSubmitting(false);
+      setIsImporting(false);
+    }
+  };
 
   const onSubmit = form.handleSubmit(async ({ name, template }) => {
     setIsSubmitting(true);
@@ -458,18 +632,7 @@ function DocumentFormDialogContent({
         }
 
         // Auto-suffix if a document with this name already exists
-        const extMatch = finalName.match(
-          /(\.(pptx|docx)(\.theme)?\.json|\.json|\.component\.ts)$/i
-        );
-        const ext = extMatch ? extMatch[0] : '';
-        const baseName = finalName.slice(0, finalName.length - ext.length);
-        let deduped = finalName;
-        let counter = 1;
-        while (documents.some((d) => d.name === deduped)) {
-          counter++;
-          deduped = `${baseName} (${counter})${ext}`;
-        }
-        finalName = deduped;
+        finalName = uniqueDocumentName(finalName, documents);
 
         createDocument(finalName, content);
         openDocument(finalName);
@@ -522,6 +685,64 @@ function DocumentFormDialogContent({
     }
   });
 
+  if (importResult) {
+    const { summary, constructs } = importResult.report;
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>Import report</DialogTitle>
+          <DialogDescription>
+            Created {importResult.documentName} with theme{' '}
+            {importResult.themeName}. Some of the Word file was not carried over
+            exactly.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 py-4">
+          <div className="flex flex-wrap gap-2 text-sm">
+            {(Object.keys(OUTCOME_LABELS) as ImportOutcome[]).map((outcome) => (
+              <span key={outcome} className="text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  {summary[outcome] ?? 0}
+                </span>{' '}
+                {OUTCOME_LABELS[outcome]}
+              </span>
+            ))}
+          </div>
+          <ul className="max-h-[300px] overflow-auto rounded-md border divide-y text-sm">
+            {constructs.map((entry) => (
+              <li
+                key={`${entry.construct}:${entry.outcome}`}
+                className="flex items-center justify-between gap-3 px-3 py-2"
+              >
+                <span>
+                  {entry.label}
+                  {entry.count > 1 && (
+                    <span className="text-muted-foreground">
+                      {' '}
+                      × {entry.count}
+                    </span>
+                  )}
+                </span>
+                <Badge
+                  variant={
+                    entry.outcome === 'drop' ? 'destructive' : 'secondary'
+                  }
+                >
+                  {OUTCOME_LABELS[entry.outcome]}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <DialogFooter>
+          <Button type="button" onClick={postSubmit}>
+            Done
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
   return (
     <Form {...form}>
       <form onSubmit={onSubmit}>
@@ -562,86 +783,36 @@ function DocumentFormDialogContent({
                         ? 'Start from'
                         : 'Base Document'}
                   </FormLabel>
-                  <Select
-                    onValueChange={(path) => {
-                      if (path === EMPTY_TEMPLATE_VALUE) {
-                        field.onChange(undefined);
-                        form.setValue('name', '');
-                        setSelectedPath(EMPTY_TEMPLATE_VALUE);
-                        setSelectedItemContent(null);
-                      } else {
-                        const item = itemsByPath.get(path);
-                        if (item) {
-                          field.onChange(item.name);
-                          form.setValue('name', item.name);
-                          setSelectedPath(path);
+                  <FormControl>
+                    <Combobox
+                      groups={templateGroups}
+                      value={selectedPath}
+                      onValueChange={(path) => {
+                        if (path === EMPTY_TEMPLATE_VALUE) {
+                          field.onChange(undefined);
+                          form.setValue('name', '');
+                          setSelectedPath(EMPTY_TEMPLATE_VALUE);
+                          setSelectedItemContent(null);
+                        } else {
+                          const item = itemsByPath.get(path);
+                          if (item) {
+                            field.onChange(item.name);
+                            form.setValue('name', item.name);
+                            setSelectedPath(path);
+                          }
                         }
-                      }
-                    }}
-                    defaultValue={defaultTemplatePath}
-                  >
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue
-                          placeholder={`Select a discovered ${kind}`}
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent className="max-h-[300px]">
-                      <SelectItem value={EMPTY_TEMPLATE_VALUE}>
-                        {kind === 'plugin'
-                          ? `Starter ${FORMAT} component`
-                          : `Empty ${kind}`}
-                      </SelectItem>
-                      {Object.entries(groupedItems).map(([location, items]) => {
-                        if (items.length === 0) return null;
-
-                        return (
-                          <SelectGroup key={location}>
-                            <SelectLabel>
-                              {location === 'current'
-                                ? '📁 Current Directory'
-                                : '📦 Project'}
-                            </SelectLabel>
-                            {items.map((item) => {
-                              let secondary: string | undefined;
-                              if (item.title && item.title !== item.name) {
-                                secondary = item.title;
-                              } else if (item.description) {
-                                secondary =
-                                  item.description.length > 40
-                                    ? item.description.substring(0, 40) + '...'
-                                    : item.description;
-                              }
-
-                              return (
-                                <SelectItem
-                                  value={item.path}
-                                  key={item.path}
-                                  className="pl-6"
-                                >
-                                  <span className="flex flex-col">
-                                    <span className="font-medium">
-                                      {item.name}
-                                    </span>
-                                    {secondary && (
-                                      <span className="text-muted-foreground text-xs">
-                                        {secondary}
-                                      </span>
-                                    )}
-                                  </span>
-                                </SelectItem>
-                              );
-                            })}
-                          </SelectGroup>
-                        );
-                      })}
-                    </SelectContent>
-                  </Select>
+                      }}
+                      placeholder={`Select a discovered ${kind}`}
+                      searchPlaceholder={`Search ${kind}s…`}
+                      emptyText={`No ${kind} matches`}
+                    />
+                  </FormControl>
                   <FormDescription>
                     {kind === 'plugin'
                       ? 'Start from the starter component, or copy a plugin discovered on disk — the copy is renamed "<name>-custom" so both can exist'
-                      : `Start empty or select a discovered ${kind} as a starting point`}
+                      : canImportDocx
+                        ? 'Start empty or copy a discovered document; Import .docx… brings in a Word file with a theme derived from its styles'
+                        : `Start empty or select a discovered ${kind} as a starting point`}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -650,6 +821,32 @@ function DocumentFormDialogContent({
           )}
         </div>
         <DialogFooter>
+          {mode === 'create' && canImportDocx && (
+            <>
+              <input
+                ref={importInput}
+                type="file"
+                hidden
+                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                aria-label="Word file to import"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  // Picking the same file again still imports it.
+                  event.target.value = '';
+                  void importPicked(file);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="sm:mr-auto"
+                disabled={isSubmitting}
+                onClick={() => importInput.current?.click()}
+              >
+                Import .docx…
+              </Button>
+            </>
+          )}
           <Button
             type="submit"
             variant={labels[mode].buttonVariant as 'default' | 'destructive'}
@@ -659,7 +856,9 @@ function DocumentFormDialogContent({
               <>
                 <Spinner size="sm" className="mr-2" />
                 {mode === 'create'
-                  ? 'Creating...'
+                  ? isImporting
+                    ? 'Importing...'
+                    : 'Creating...'
                   : mode === 'update'
                     ? 'Saving...'
                     : 'Deleting...'}

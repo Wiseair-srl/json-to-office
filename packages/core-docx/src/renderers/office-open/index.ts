@@ -259,7 +259,7 @@ export async function buildDocumentOptions(
       // Passing `compatibility` replaces @office-open/docx's fresh-document
       // defaults rather than extending them, so they are restated here.
       compatibility: {
-        version: 15,
+        version: ir.settings.compatibilityMode ?? 15,
         overrideTableStyleFontSizeAndJustification: true,
         enableOpenTypeFeatures: true,
         doNotFlipMirrorIndents: true,

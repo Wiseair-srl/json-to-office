@@ -17,6 +17,7 @@ import {
   BookmarkEnd,
   BookmarkStart,
   ColumnBreak,
+  PageBreak,
   CommentRangeEnd,
   CommentRangeStart,
   CommentReference,
@@ -236,6 +237,21 @@ export function runOptions(
       : undefined;
   }
   if (formatting.strike !== undefined) options.strike = formatting.strike;
+  if (formatting.doubleStrike !== undefined) {
+    options.doubleStrike = formatting.doubleStrike;
+  }
+  if (formatting.superScript) options.superScript = true;
+  if (formatting.subScript) options.subScript = true;
+  if (formatting.highlight !== undefined) {
+    options.highlight = formatting.highlight;
+  }
+  if (formatting.shading) {
+    options.shading = {
+      type: formatting.shading.pattern ?? 'clear',
+      color: formatting.shading.color?.hex ?? 'auto',
+      fill: formatting.shading.fill.hex,
+    };
+  }
   if (formatting.allCaps !== undefined) options.allCaps = formatting.allCaps;
   if (formatting.smallCaps !== undefined)
     options.smallCaps = formatting.smallCaps;
@@ -283,6 +299,7 @@ export function inlineChildren(
           new TextRun({
             text: child.text,
             ...runOptions(child.formatting),
+            ...(child.styleId ? { style: child.styleId } : {}),
             ...breakOption(),
           })
         );
@@ -303,7 +320,8 @@ export function inlineChildren(
         break;
 
       case 'pageBreak':
-        out.push(new TextRun({ break: 1 }));
+        // `<w:r><w:br w:type="page"/></w:r>`: Word's manual page break.
+        out.push(new PageBreak());
         break;
 
       case 'bookmarkStart':
@@ -694,6 +712,9 @@ export function paragraphOptions(
   if (formatting.keepLines !== undefined) {
     options.keepLines = formatting.keepLines;
   }
+  if (formatting.pageBreakBefore !== undefined) {
+    options.pageBreakBefore = formatting.pageBreakBefore;
+  }
   if (formatting.outlineLevel !== undefined) {
     options.outlineLevel = formatting.outlineLevel;
   }
@@ -712,6 +733,57 @@ export function paragraphOptions(
   return options as Partial<IParagraphOptions>;
 }
 
+/**
+ * The formatting of a paragraph that ends in a line break, for its mark: the
+ * last line holds no text, so the mark is what gives it its height, and it
+ * takes the formatting of the text before the break, as Word writes it.
+ */
+function trailingBreakMark(
+  block: DocxIrParagraph
+): DocxIrRunFormatting | undefined {
+  const nodes = block.children.filter(
+    (node) =>
+      node.kind !== 'bookmarkStart' &&
+      node.kind !== 'bookmarkEnd' &&
+      !(node.kind === 'text' && node.text === '')
+  );
+  if (nodes[nodes.length - 1]?.kind !== 'lineBreak') return undefined;
+  for (let index = nodes.length - 2; index >= 0; index -= 1) {
+    const node = nodes[index];
+    if (node.kind === 'lineBreak') continue;
+    if (node.kind !== 'text') return undefined;
+    return node.formatting && Object.keys(node.formatting).length > 0
+      ? node.formatting
+      : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The formatting of a paragraph with no text, for its mark: the mark is what
+ * gives an empty line its height, and an empty run beside it does not.
+ */
+function emptyParagraphMark(
+  block: DocxIrParagraph
+): DocxIrRunFormatting | undefined {
+  let formatting: DocxIrRunFormatting | undefined;
+  for (const node of block.children) {
+    // A manual page break leaves the paragraph empty of text: its mark still
+    // gives the line after the break its height.
+    if (
+      node.kind === 'bookmarkStart' ||
+      node.kind === 'bookmarkEnd' ||
+      node.kind === 'pageBreak'
+    )
+      continue;
+    if (node.kind !== 'text' || node.text !== '') return undefined;
+    formatting ??= node.formatting;
+  }
+  return formatting && Object.keys(formatting).length > 0
+    ? formatting
+    : undefined;
+}
+
 export function emitParagraph(
   block: DocxIrParagraph,
   resources: EmitResources = new Map()
@@ -722,7 +794,21 @@ export function emitParagraph(
     // table cell, whose run properties come from the cell itself.
     ...(block.styleId ? { style: block.styleId } : {}),
     ...paragraphOptions(block.formatting),
-    ...(block.markRevision ? { run: revisionMark(block.markRevision) } : {}),
+    ...(block.markRevision ||
+    block.markFormatting ||
+    emptyParagraphMark(block) ||
+    trailingBreakMark(block)
+      ? {
+          run: {
+            ...runOptions(
+              block.markFormatting ??
+                emptyParagraphMark(block) ??
+                trailingBreakMark(block)
+            ),
+            ...(block.markRevision ? revisionMark(block.markRevision) : {}),
+          },
+        }
+      : {}),
     ...(block.frame ? { frame: frameOptions(block.frame) } : {}),
     ...(block.numbering
       ? {

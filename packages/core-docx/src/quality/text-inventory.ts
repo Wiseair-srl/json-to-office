@@ -187,7 +187,17 @@ export function collectDocxTextInventory(
     const rec = asRecord(cell);
     if (!rec) return;
     if ('content' in rec) {
-      if (typeof rec.content === 'string')
+      if (Array.isArray(rec.content)) {
+        // A cell of several paragraphs: each item is one, text or paragraph.
+        rec.content.forEach((item, index) => {
+          const at = `${path}/content/${index}`;
+          if (typeof item === 'string') add(at, item, cellRole, extra);
+          else {
+            const inner = asRecord(item);
+            if (inner) visitNode(inner, at, { ...inherited, inCell: true });
+          }
+        });
+      } else if (typeof rec.content === 'string')
         add(`${path}/content`, rec.content, cellRole, extra);
       else {
         const inner = asRecord(rec.content);

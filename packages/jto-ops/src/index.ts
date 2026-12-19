@@ -150,3 +150,31 @@ export {
   type DiagnosticSink,
   type DiagnosticTone,
 } from './diagnostics.js';
+
+export {
+  VisualCompareUnavailableError,
+  compareDocx,
+  compareDocxPairs,
+  resaveDocx,
+  comparePageImages,
+  diffImage,
+  parsePpm,
+  renderDocxPages,
+  visualCompareAvailable,
+  type CompareDocxOptions,
+  type ComparePageOptions,
+  type DocxComparison,
+  type DocxPageComparison,
+  type PageComparison,
+  type PageImage,
+  type RenderDocxOptions,
+} from './docx-visual-compare.js';
+
+export {
+  formatImportCoverage,
+  importDocxWithCoverage,
+  type ImportCoverageOptions,
+  type ImportCoverageReport,
+  type ImportVisualScore,
+  type ImportedDocxWithCoverage,
+} from './docx-import-coverage.js';

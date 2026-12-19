@@ -9,6 +9,7 @@ import type { ValidationError } from '@json-to-office/shared';
 import { STANDARD_COMPONENTS_REGISTRY } from '../../schemas/component-registry';
 import { CustomComponentDefinitionSchema } from '../../schemas/custom-components';
 import { transformValueErrors } from './error-transformer';
+import { ParagraphPropsSchema } from '../../schemas/components/paragraph';
 
 // Map of component names to their props schemas, sourced from the registry.
 // This stays in sync as new standard components are added, so the document
@@ -435,6 +436,47 @@ export function collectUnsupportedCellContent(
           region.path,
           `${path}/props`,
           (content, contentPath) => {
+            if (Array.isArray(content)) {
+              // A cell of several paragraphs holds text, one paragraph each.
+              content.forEach((item, index) => {
+                const itemName = item?.name;
+                if (itemName === 'paragraph') {
+                  // The schema holds an item's structure only: its props are
+                  // a paragraph's, checked here.
+                  const props = item.props ?? {};
+                  if (!Value.Check(ParagraphPropsSchema, props)) {
+                    for (const error of transformValueErrors(
+                      [...Value.Errors(ParagraphPropsSchema, props)],
+                      { maxErrors: 20 }
+                    )) {
+                      errors.push({
+                        ...error,
+                        path: `${contentPath}/${index}/props${
+                          error.path === 'root'
+                            ? ''
+                            : error.path.startsWith('/')
+                              ? error.path
+                              : `/${error.path}`
+                        }`,
+                      });
+                    }
+                  }
+                  return;
+                }
+                if (typeof itemName !== 'string') return;
+                if (!STANDARD_COMPONENT_NAMES.has(itemName)) return;
+                errors.push({
+                  path: `${contentPath}/${index}`,
+                  message:
+                    `A table cell of several paragraphs cannot hold a "${itemName}": ` +
+                    'each item is a paragraph, so it is a string or a "paragraph".',
+                  code: 'unsupported_cell_content',
+                  value: itemName,
+                  suggestion: `Give the ${itemName} a cell of its own, as the cell's only content.`,
+                });
+              });
+              return;
+            }
             const name = content?.name;
             if (
               typeof name !== 'string' ||

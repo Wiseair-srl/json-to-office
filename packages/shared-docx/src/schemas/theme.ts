@@ -334,6 +334,64 @@ const TocStylePropertiesSchema = Type.Object(
   { additionalProperties: false }
 );
 
+/**
+ * A character style: formatting for a stretch of text inside a paragraph,
+ * applied with an inline span, `[text]{.name}`. It takes the keys a span's
+ * own attribute block takes, plus bold and italic.
+ */
+export const CharacterStyleSchema = Type.Object(
+  {
+    name: Type.Optional(
+      Type.String({ description: 'Display name in Word; defaults to the key.' })
+    ),
+    color: Type.Optional(HexColorSchema),
+    highlight: Type.Optional(
+      Type.String({ description: 'A Word highlight colour, e.g. "yellow".' })
+    ),
+    shade: Type.Optional(HexColorSchema),
+    size: Type.Optional(
+      Type.Number({ exclusiveMinimum: 0, description: 'Font size in points.' })
+    ),
+    font: Type.Optional(Type.String({ description: 'Font family.' })),
+    bold: Type.Optional(Type.Boolean()),
+    italic: Type.Optional(Type.Boolean()),
+    underline: Type.Optional(
+      Type.Union([Type.Boolean(), Type.String()], {
+        description: 'true for a single underline, or a Word underline type.',
+      })
+    ),
+    strike: Type.Optional(Type.Union([Type.Boolean(), Type.Literal('double')])),
+    script: Type.Optional(
+      Type.Union([Type.Literal('super'), Type.Literal('sub')])
+    ),
+    caps: Type.Optional(
+      Type.Union([Type.Literal('small'), Type.Literal('all')])
+    ),
+    spacing: Type.Optional(
+      Type.Number({
+        description: 'Letter spacing in points; negative condenses.',
+      })
+    ),
+    scale: Type.Optional(
+      Type.Number({
+        exclusiveMinimum: 0,
+        description: 'Horizontal scale, percent.',
+      })
+    ),
+    lang: Type.Optional(Type.String()),
+    noproof: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false }
+);
+
+export const CharacterStylesSchema = Type.Record(
+  Type.String({ pattern: '^[^\\s.={}]+$' }),
+  CharacterStyleSchema,
+  {
+    description: 'Character styles by name, applied inline with [text]{.name}.',
+  }
+);
+
 export const StyleDefinitionsSchema = Type.Object(
   {
     normal: Type.Optional(StylePropertiesSchema),
@@ -441,6 +499,7 @@ export const ThemeOverridesSchema = Type.Object(
     colors: Type.Optional(Type.Partial(ThemeColorsSchema)),
     fonts: Type.Optional(Type.Partial(FontsSchema)),
     styles: Type.Optional(StyleDefinitionsSchema),
+    characterStyles: Type.Optional(CharacterStylesSchema),
   },
   {
     additionalProperties: false,
@@ -471,6 +530,7 @@ export const ThemeConfigSchema = Type.Object(
     fontRegistry: Type.Optional(FontRegistrySchema),
     page: PageSchema,
     styles: Type.Optional(StyleDefinitionsSchema),
+    characterStyles: Type.Optional(CharacterStylesSchema),
     componentDefaults: Type.Optional(ComponentDefaultsSchema),
     // House-style "known words" allowlist (whole-word, case-insensitive) that
     // should never be flagged as misspelled. The document's `noProofWords` is

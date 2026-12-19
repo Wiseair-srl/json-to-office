@@ -50,6 +50,7 @@ import {
   STATISTIC_DESCRIPTION_STYLE_ID,
   STATISTIC_NUMBER_STYLE_ID,
   statisticSizes,
+  characterStyleFormatting,
 } from '../styles/themeToStyles';
 import { resolveFontFamily } from '../styles/utils/styleHelpers';
 import { resolveComponentDefaults } from '../styles/utils/resolveComponentTree';
@@ -119,14 +120,17 @@ import {
   containsCrossReference,
   containsLink,
   containsPlaceholder,
+  containsSpan,
   containsUnsupportedSyntax,
   noProofRuns,
   parseInline,
   parseLiteral,
   withoutInlineMath,
   type CrossReferenceFormat,
+  type ParseInlineOptions,
   type PlaceholderResolution,
 } from './inline';
+import { InlineSpanError } from '@json-to-office/shared-docx';
 import type { DocxFeature } from './features';
 import { isNumericLabel, isOutOfRangeNumericLabel } from './chartValues';
 import {
@@ -224,9 +228,25 @@ export interface DocxCompileResult {
    * IR stays the same with or without it.
    */
   imageOrigins: ImageOrigins;
+  /** The component and string each text paragraph of `ir` was lowered from. */
+  blockOrigins: BlockOrigins;
 }
 
 /** The node each image in the IR came from, for the render manifest. */
+/**
+ * Where the text of an IR paragraph was authored: the component, and the
+ * string under it that holds the text. Keyed by the paragraph's id.
+ *
+ * Like `ImageOrigins`, kept beside the IR rather than in it. This is what
+ * lets an edit found in a generated `.docx` name the node of the JSON to
+ * change, without anything being written into the file.
+ */
+export interface BlockTextOrigin extends NodeOrigin {
+  /** Slash path from the component to the string, e.g. `props/items/2`. */
+  textPath: string;
+}
+export type BlockOrigins = Map<string, BlockTextOrigin>;
+
 export type ImageOrigins = WeakMap<
   DocxIrImageRun | DocxIrDrawingPicture,
   NodeOrigin
@@ -322,6 +342,7 @@ interface CompileContext {
   images: ImageResources;
   /** Where each image run and group picture came from. */
   imageOrigins: ImageOrigins;
+  blockOrigins: BlockOrigins;
   /**
    * When this document was generated.
    *
@@ -376,6 +397,7 @@ export function compileDocument(
     tocEntries: outline.entries,
     images,
     imageOrigins: new WeakMap(),
+    blockOrigins: new Map(),
     generatedAt: structure.metadata.date,
   };
 
@@ -422,6 +444,9 @@ export function compileDocument(
       updateFields: true,
       trackRevisions: structure.trackRevisions === true,
       ...(structure.mirrorMargins === true ? { mirrorMargins: true } : {}),
+      ...(structure.compatibilityMode !== undefined
+        ? { compatibilityMode: structure.compatibilityMode }
+        : {}),
       ...(noProofWords(structure.theme)
         ? { noProofWords: noProofWords(structure.theme) }
         : {}),
@@ -454,7 +479,19 @@ export function compileDocument(
     warnings: ctx.warnings,
     unsupported: ctx.unsupported,
     imageOrigins: ctx.imageOrigins,
+    blockOrigins: ctx.blockOrigins,
   };
+}
+
+/** Remember which component, and which string of it, a paragraph came from. */
+function recordBlockOrigin(
+  ctx: CompileContext,
+  paragraphId: string,
+  component: ComponentDefinition,
+  textPath: string
+): void {
+  const origin = nodeOrigin(component);
+  if (origin) ctx.blockOrigins.set(paragraphId, { ...origin, textPath });
 }
 
 /** Remember which component an image run or a group's pictures came from. */
@@ -503,6 +540,61 @@ const BEFORE_TABLE_TWIPS = 240;
  * space-after is a deliberate statement.
  */
 const BODY_STYLE_IDS = new Set([undefined, 'Normal']);
+
+/** Frames of reference a drawing's vertical position does not take from its anchor. */
+const ANCHOR_FREE_VERTICAL = new Set([
+  'page',
+  'margin',
+  'topMargin',
+  'bottomMargin',
+  'insideMargin',
+  'outsideMargin',
+]);
+
+/**
+ * Anchor a floating text box or picture in the paragraph before it.
+ *
+ * A top-level `text-box` or `image` is compiled into a paragraph of its own,
+ * and that paragraph, empty of text, still takes a line: every floating
+ * watermark or sidebar pushed the text after it down by one. Word anchors
+ * such a drawing in a paragraph of the text, which takes no extra line. When
+ * the drawing is placed vertically against the page or a margin, its anchor
+ * moves nothing on the page, so its run joins the paragraph before it and the
+ * empty paragraph goes. One placed against its paragraph or line keeps its
+ * own, since there the anchor is what it is measured from. In place, on a
+ * section's block list, before tables are separated from their neighbours.
+ */
+function anchorInPrevious(blocks: DocxIrBlock[]): void {
+  for (let i = blocks.length - 1; i > 0; i -= 1) {
+    const block = blocks[i];
+    const previous = blocks[i - 1];
+    if (block.kind !== 'paragraph' || previous.kind !== 'paragraph') continue;
+    if (block.children.length !== 1) continue;
+    const [run] = block.children;
+    if (run.kind !== 'shape' && run.kind !== 'image') continue;
+    const relative = run.floating?.vertical?.relativeTo;
+    if (!relative || !ANCHOR_FREE_VERTICAL.has(relative)) continue;
+    // A bookmark or comment is a run of its own, so a single child rules
+    // them out.
+    if (
+      block.numbering ||
+      block.frame ||
+      block.markRevision ||
+      block.formatting?.pageBreakBefore
+    )
+      continue;
+    // A drawing after a break would be anchored on the page the break opens.
+    if (
+      previous.frame ||
+      previous.children.some(
+        (node) => node.kind === 'pageBreak' || node.kind === 'columnBreak'
+      )
+    )
+      continue;
+    previous.children = [...previous.children, run];
+    blocks.splice(i, 1);
+  }
+}
 
 /**
  * Separate body blocks from the tables they touch.
@@ -821,6 +913,7 @@ function compileSectionBody(
     );
   });
 
+  anchorInPrevious(children);
   separateFromTables(
     children,
     pointsToTwips(getNormalStyle(ctx.theme).spacing?.after ?? 0)
@@ -861,7 +954,36 @@ function compileSectionBody(
   );
   if (footers) compiled.footers = { default: footers };
 
-  if (headers || footers) {
+  // A different first page: its own chrome, and Word told to use it.
+  const firstHeader = compilePart(
+    section.firstPageHeader,
+    'header',
+    index,
+    chromeMeasureTwips,
+    ctx,
+    'first'
+  );
+  const firstFooter = compilePart(
+    section.firstPageFooter,
+    'footer',
+    index,
+    chromeMeasureTwips,
+    ctx,
+    'first'
+  );
+  if (section.firstPageHeader || section.firstPageFooter) {
+    compiled.properties = { ...compiled.properties, titlePage: true };
+    compiled.headers = {
+      ...compiled.headers,
+      first: firstHeader ?? { id: `header:s${index}:first`, children: [] },
+    };
+    compiled.footers = {
+      ...compiled.footers,
+      first: firstFooter ?? { id: `footer:s${index}:first`, children: [] },
+    };
+  }
+
+  if (headers || footers || firstHeader || firstFooter) {
     ctx.features.require('headers-footers', `${path}.headers`);
   }
 
@@ -894,11 +1016,12 @@ function compilePart(
   kind: 'header' | 'footer',
   sectionIndex: number,
   measureTwips: number,
-  ctx: CompileContext
+  ctx: CompileContext,
+  slot: 'default' | 'first' = 'default'
 ): DocxIrHeaderFooter | undefined {
   if (!part) return undefined;
 
-  const id = `${kind}:s${sectionIndex}:default`;
+  const id = `${kind}:s${sectionIndex}:${slot}`;
   const children: DocxIrBlock[] = [];
   // `enabled: false` is stripped from body content while sections are being
   // flattened; header and footer content never passes through that, so it is
@@ -910,7 +1033,7 @@ function compilePart(
     const component = withChromeTableDefaults(authored, ctx.theme);
     const scope: ComponentScope = {
       ctx,
-      path: `sections[${sectionIndex}].${kind}s.default.children[${i}]`,
+      path: `sections[${sectionIndex}].${kind}s.${slot}.children[${i}]`,
       id: headerFooterBlockId(id, [i]),
       measureTwips,
     };
@@ -1324,6 +1447,13 @@ function compileParagraph(
   const styleId = definedParagraphStyleId(props.themeStyle, ctx.theme);
   if (styleId && !ctx.styleIds.has(styleId)) ctx.styleIds.add(styleId);
 
+  // An empty paragraph that breaks the page is Word's manual page break
+  // (Ctrl+Enter), and is written as Word writes one: the break is the
+  // paragraph's content, `<w:br w:type="page"/>`, and its empty mark follows
+  // it. A paragraph with text breaks before itself (`w:pageBreakBefore`).
+  const manualBreak =
+    props.pageBreak === true && text === '' && !props.revision;
+
   const children = compileRuns(
     props,
     text,
@@ -1333,9 +1463,14 @@ function compileParagraph(
     true,
     scope.measureTwips
   );
+  if (manualBreak) {
+    children.unshift({ kind: 'pageBreak' });
+    ctx.features.require('breaks', path);
+  }
   // A paragraph is a bookmark target only when the author asked for one, and
   // the id is a prop — unlike a heading, whose id sits on the component.
   const bookmarkName = typeof props.id === 'string' ? props.id : undefined;
+  recordBlockOrigin(ctx, scope.id, component, 'props/text');
 
   return [
     paragraphNode(scope, children, {
@@ -1349,6 +1484,7 @@ function compileParagraph(
         // paragraph with none is distinguishable from a heading, which
         // deliberately leaves its style's spacing alone.
         alwaysSpacing: true,
+        pageBreakBefore: props.pageBreak === true && !manualBreak,
       }),
       bookmarkName,
       ...(props.comment
@@ -1377,7 +1513,9 @@ function compileHeading(
     text,
     ctx,
     path,
-    DECORATED.test(text) || containsCrossReference(text) ? 'inline' : 'literal'
+    DECORATED.test(text) || containsCrossReference(text) || containsSpan(text)
+      ? 'inline'
+      : 'literal'
   );
 
   // A heading is always a bookmark target: an explicit id, or a slug of the
@@ -1388,12 +1526,17 @@ function compileHeading(
       ctx.bookmarkNames.has(id)
     );
 
+  recordBlockOrigin(ctx, scope.id, component, 'props/text');
+
   return [
     paragraphNode(scope, children, {
       styleId: `Heading${level}`,
       // A heading with no stated alignment is left-aligned; its style's own
       // spacing is left untouched.
-      formatting: paragraphFormatting(props, ctx, { defaultAlignment: 'left' }),
+      formatting: paragraphFormatting(props, ctx, {
+        defaultAlignment: 'left',
+        pageBreakBefore: props.pageBreak === true,
+      }),
       bookmarkName,
       ...(props.comment
         ? { commentIds: declareComment(props.comment, ctx, path) }
@@ -2665,6 +2808,20 @@ function compileList(
 
   // One base style for the whole list, resolved once: `font` is a list-level
   // prop, so every item shares it and inline decorators layer on top.
+  // The body style's space-before, which an item gap replaces.
+  const bodySpacing = getNormalStyle(ctx.theme).spacing as
+    | { before?: number }
+    | undefined;
+  const bodyBefore = bodySpacing?.before ?? 0;
+  // `font.lineSpacing` sets every item's line height, as on a paragraph.
+  const listLine = compileLineSpacing(
+    (props.font as Record<string, unknown> | undefined)?.lineSpacing
+  );
+  const hasListFont =
+    props.font !== undefined &&
+    Object.keys(props.font as Record<string, unknown>).some(
+      (key) => key !== 'lineSpacing'
+    );
   const base = runFormatting(
     (props.font ?? {}) as Record<string, any>,
     props,
@@ -2729,21 +2886,36 @@ function compileList(
     } else {
       ctx.features.require('revisions', itemPath);
     }
+    // A paragraph lowered as a markdown list has no `items` to point at.
+    if (!explicitLevels) {
+      recordBlockOrigin(
+        ctx,
+        `${scope.id}:i${index}`,
+        component,
+        `props/items/${index}${typeof item === 'object' ? '/text' : ''}`
+      );
+    }
 
     blocks.push(
       paragraphNode(
         { ...scope, path: itemPath, id: `${scope.id}:i${index}` },
         revision === undefined
           ? requireMath(
-              parseInline(text, {
-                base,
-                hyperlinks: true,
-                math: true,
-                ...(words ? { noProofWords: words } : {}),
-                ...(notes ? { resolveNote: notes.resolve } : {}),
-                resolvePlaceholder: placeholderResolver(ctx),
-                resolveCrossReference: crossReferenceResolver(ctx, itemPath),
-              }),
+              parseInlineAt(
+                text,
+                {
+                  base,
+                  hyperlinks: true,
+                  math: true,
+                  ...(words ? { noProofWords: words } : {}),
+                  ...(notes ? { resolveNote: notes.resolve } : {}),
+                  resolvePlaceholder: placeholderResolver(ctx),
+                  resolveCrossReference: crossReferenceResolver(ctx, itemPath),
+                },
+                ctx,
+                'list',
+                itemPath
+              ),
               ctx,
               itemPath
             )
@@ -2752,7 +2924,10 @@ function compileList(
           styleId: 'Normal',
           formatting: {
             alignment: compileAlignment(props.alignment) ?? 'left',
-            spacing: itemSpacing(props.spacing, index, items.length),
+            spacing: {
+              ...itemSpacing(props.spacing, index, items.length, bodyBefore),
+              ...listLine,
+            },
             // Every item carries the flags, not just the first: keeping a list
             // with what introduces it means keeping it whole.
             ...(props.keepNext !== undefined
@@ -2772,6 +2947,9 @@ function compileList(
             ? { bookmarkName: item.id }
             : {}),
           numbering: { reference, level },
+          // The marker takes its font from the paragraph mark: a list that
+          // states its font gives it to the marker too.
+          ...(hasListFont ? { markFormatting: base } : {}),
         }
       )
     );
@@ -2806,9 +2984,13 @@ type ListItem =
  * the next one.
  */
 function itemSpacing(
-  spacing: { before?: number; after?: number; item?: number } | undefined,
+  spacing:
+    | { before?: number; after?: number; item?: number; itemBefore?: number }
+    | undefined,
   index: number,
-  count: number
+  count: number,
+  /** The body style's space-before, in points. */
+  bodyBefore = 0
 ): DocxIrSpacing {
   // `!== undefined`, not truthiness: zero is a value an author can mean, and
   // reading it as "unstated" loses the one instruction that is hardest to give
@@ -2818,6 +3000,15 @@ function itemSpacing(
   const out: DocxIrSpacing = {};
   if (index === 0 && spacing?.before !== undefined) {
     out.beforeTwips = pointsToTwips(spacing.before);
+  } else if (index > 0 && spacing?.itemBefore !== undefined) {
+    // Each item states its own space before, as Word writes one: a reader
+    // that keeps the larger of two neighbouring spaces and one that adds
+    // them both lay the list out as the author's Word did.
+    out.beforeTwips = pointsToTwips(spacing.itemBefore);
+  } else if (index > 0 && spacing?.item !== undefined && bodyBefore !== 0) {
+    // `item` is the whole gap between two items: the body style's own
+    // space-before is not added on top of it.
+    out.beforeTwips = 0;
   }
   if (index === count - 1) {
     // The item gap is *between* items, so the last item does not get it: with
@@ -2968,6 +3159,8 @@ function paragraphNode(
      */
     commentOpen?: readonly number[];
     commentClose?: readonly number[];
+    /** Formatting of the paragraph mark, which a list marker takes. */
+    markFormatting?: DocxIrRunFormatting;
   }
 ): DocxIrParagraph {
   const { ctx } = scope;
@@ -3019,6 +3212,9 @@ function paragraphNode(
     styleId: options.styleId ?? 'Normal',
     ...(options.frame ? { frame: options.frame } : {}),
     ...(options.formatting ? { formatting: options.formatting } : {}),
+    ...(options.markFormatting
+      ? { markFormatting: options.markFormatting }
+      : {}),
     ...(options.numberingNone
       ? { numbering: { none: true as const } }
       : options.numbering
@@ -3116,7 +3312,13 @@ function compileRuns(
     ...(mode === 'literal'
       ? parseLiteral(text, parseOptions)
       : requireMath(
-          parseInline(text, { ...parseOptions, hyperlinks: true, math }),
+          parseInlineAt(
+            text,
+            { ...parseOptions, hyperlinks: true, math },
+            ctx,
+            'text',
+            path
+          ),
           ctx,
           path
         ))
@@ -3133,6 +3335,58 @@ function compileRuns(
   notes?.reportUnemitted(text);
 
   return children;
+}
+
+/**
+ * What an inline span needs from the theme: its character styles, and its
+ * colour tokens for a `color=` that is not hex.
+ */
+function spanResolvers(
+  ctx: CompileContext
+): Pick<ParseInlineOptions, 'resolveCharacterStyle' | 'resolveSpanColor'> {
+  return {
+    resolveCharacterStyle: (name) => {
+      const style = ctx.theme.characterStyles?.[name];
+      if (!style) return undefined;
+      return {
+        styleId: name,
+        formatting: characterStyleFormatting(
+          style as Record<string, any>,
+          ctx.theme
+        ),
+      };
+    },
+    resolveSpanColor: (value) => {
+      try {
+        const hex = resolveColor(value, ctx.theme);
+        return /^[0-9A-Fa-f]{6}$/.test(hex) ? hex : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
+
+/**
+ * Parse inline text, refusing the component when a span cannot be read.
+ *
+ * The validator reports a malformed span before generation; what reaches here
+ * is what only the theme can answer, such as a style it does not define.
+ */
+function parseInlineAt(
+  text: string,
+  options: ParseInlineOptions,
+  ctx: CompileContext,
+  name: string,
+  path: string
+): DocxIrInline[] {
+  try {
+    return parseInline(text, { ...options, ...spanResolvers(ctx) });
+  } catch (error) {
+    if (!(error instanceof InlineSpanError)) throw error;
+    ctx.unsupported.push({ name, path, detail: error.message });
+    return [];
+  }
 }
 
 /** Bind the placeholder resolver to one compilation's generation date. */
@@ -3626,6 +3880,8 @@ function compileRevision(
           base,
           ...(words ? { noProofWords: words } : {}),
           resolvePlaceholder: placeholderResolver(ctx),
+          // Bracketed text in a revision segment stays literal: no spans.
+          spanScan: 'off',
         })
       );
       continue;
@@ -3820,6 +4076,11 @@ function paragraphFormatting(
   extra: {
     outlineLevel?: number;
     alwaysSpacing?: boolean;
+    /**
+     * `pageBreak` on a body heading or paragraph: the paragraph starts a new
+     * page, as Word's "Page break before" says, without a section break.
+     */
+    pageBreakBefore?: boolean;
     defaultAlignment?: DocxIrParagraphFormatting['alignment'];
   } = {}
 ): DocxIrParagraphFormatting | undefined {
@@ -3856,6 +4117,7 @@ function paragraphFormatting(
     );
     ctx.features.require('tab-stops', 'formatting');
   }
+  if (extra.pageBreakBefore) formatting.pageBreakBefore = true;
   if (props.keepNext !== undefined) formatting.keepNext = props.keepNext;
   if (props.keepLines !== undefined) formatting.keepLines = props.keepLines;
   if (extra.outlineLevel !== undefined) {
@@ -4376,6 +4638,32 @@ function chartTextFont(theme: ThemeConfig): DocxIrChartTextFont {
   };
 }
 
+/** The theme's chart text with what the chart's own `font` states on top. */
+function chartFont(
+  base: DocxIrChartTextFont,
+  font: Record<string, any> | undefined,
+  ctx: CompileContext
+): DocxIrChartTextFont {
+  if (!font) return base;
+  let color = base.color;
+  if (typeof font.color === 'string') {
+    try {
+      color = resolveColor(font.color, ctx.theme);
+    } catch {
+      // An unresolvable colour keeps the theme's.
+    }
+  }
+  return {
+    fontFamily:
+      typeof font.family === 'string' && font.family
+        ? font.family
+        : base.fontFamily,
+    fontSize: typeof font.size === 'number' ? font.size : base.fontSize,
+    bold: typeof font.bold === 'boolean' ? font.bold : base.bold,
+    color,
+  };
+}
+
 /**
  * Lower a `chart` component to a chart run.
  *
@@ -4593,7 +4881,7 @@ function compileChart(
     ...(typeof props.valAxisTitle === 'string'
       ? { valueAxisTitle: props.valAxisTitle }
       : {}),
-    textFont: chartTextFont(ctx.theme),
+    textFont: chartFont(chartTextFont(ctx.theme), props.font, ctx),
     ...(typeof props.alt === 'string' && props.alt
       ? { altText: props.alt }
       : {}),
@@ -4673,18 +4961,25 @@ function captionBlock(
     formatting: { alignment: 'left' },
     // A caption reaches the parser only when it carries a decorator, which
     // is why a link in an otherwise plain caption stays literal.
-    children: DECORATED.test(caption)
-      ? parseInline(caption, {
-          base: {},
-          hyperlinks: true,
-          ...(words ? { noProofWords: words } : {}),
-          resolvePlaceholder: placeholderResolver(ctx),
-          resolveCrossReference: crossReferenceResolver(ctx, path),
-        })
-      : parseLiteral(caption, {
-          base: {},
-          ...(words ? { noProofWords: words } : {}),
-        }),
+    children:
+      DECORATED.test(caption) || containsSpan(caption)
+        ? parseInlineAt(
+            caption,
+            {
+              base: {},
+              hyperlinks: true,
+              ...(words ? { noProofWords: words } : {}),
+              resolvePlaceholder: placeholderResolver(ctx),
+              resolveCrossReference: crossReferenceResolver(ctx, path),
+            },
+            ctx,
+            componentName,
+            path
+          )
+        : parseLiteral(caption, {
+            base: {},
+            ...(words ? { noProofWords: words } : {}),
+          }),
   };
 }
 
@@ -5153,6 +5448,43 @@ function compileTable(
     ),
   ];
 
+  // Each cell's text, back to the string that holds it. Only the column
+  // shape has one string per cell to point at.
+  if (Array.isArray(props.columns)) {
+    /** The string a cell's `index`th paragraph comes from, if it has one. */
+    const cellPath = (
+      column: number,
+      slot: string,
+      index: number
+    ): string | undefined => {
+      const cell = (props.columns[column] ?? {})[slot.split('/')[0]];
+      const holder = slot.includes('/')
+        ? cell?.[Number(slot.split('/')[1])]
+        : cell;
+      const several = Array.isArray(holder?.content);
+      const content = several ? holder.content[index] : holder?.content;
+      const at = `props/columns/${column}/${slot}/content${several ? `/${index}` : ''}`;
+      if (typeof content === 'string') return at;
+      if (content?.name === 'paragraph') return `${at}/props/text`;
+      return undefined;
+    };
+    rows.forEach((row, rowIndex) => {
+      const body = model.header ? rowIndex - 1 : rowIndex;
+      row.cells.forEach((cell, column) => {
+        cell.children.forEach((block, index) => {
+          const textPath = cellPath(
+            column,
+            body < 0 ? 'header' : `cells/${body}`,
+            index
+          );
+          if (block.kind === 'paragraph' && textPath) {
+            recordBlockOrigin(ctx, block.id, component, textPath);
+          }
+        });
+      });
+    });
+  }
+
   ctx.features.require('tables', path);
 
   return [
@@ -5168,6 +5500,17 @@ function compileTable(
           : { kind: 'percent', value: model.width.size },
       // Fixed layout is what the pipeline has always produced.
       layout: 'fixed',
+      ...(props.floating
+        ? {
+            floating: {
+              ...compileTableFloat(props.floating, ctx),
+              // A table that may not overlap another says so: Word moves it.
+              ...(props.floating.allowOverlap === false
+                ? { overlap: 'never' as const }
+                : {}),
+            },
+          }
+        : {}),
     },
   ];
 }
@@ -5385,39 +5728,147 @@ function compileTableCell(
   // The cell's own `font.lineSpacing` wins over the theme's tableCell style,
   // the same precedence its sibling font fields get in cellRunFormatting.
   const cellLine = compileLineSpacing(cell.font?.lineSpacing);
-  const paragraph: DocxIrParagraph = {
-    kind: 'paragraph',
-    id: scope.id,
-    path: scope.path,
-    // A cell paragraph names no style: it takes its run properties from the
-    // cell, not from Normal, so naming one would layer body-prose spacing back
-    // on top of the dense table spacing.
-    children: cellChildren(cell, baseStyle, scope, rowRevision),
-    formatting: {
-      alignment: cell.missing
-        ? 'left'
-        : compileAlignment(cell.horizontalAlignment)!,
-      spacing: {
-        beforeTwips: spacing.before,
-        afterTwips: spacing.after,
-        ...(cellLine
-          ? {
-              ...(cellLine.lineTwips !== undefined
-                ? { lineTwips: cellLine.lineTwips }
-                : {}),
-              lineRule: cellLine.lineRule,
-            }
-          : spacing.line !== undefined
-            ? { lineTwips: spacing.line, lineRule: lineRule(spacing.lineRule) }
-            : {}),
-      },
-      ...(keepNext ? { keepNext: true } : {}),
+  /**
+   * One paragraph of the cell. A paragraph item of an array may state its own
+   * `spacing` and `alignment`; everything else comes from the cell.
+   */
+  const cellParagraph = (
+    held: ResolvedCell<unknown, unknown>,
+    id: string,
+    own: {
+      spacing?: { before?: number; after?: number };
+      alignment?: string;
+      lineSpacing?: unknown;
+      keepNext?: boolean;
+      keepLines?: boolean;
+      tabStops?: Array<{ position: number; type?: string; leader?: string }>;
     },
-    ...(markRevision ? { markRevision } : {}),
+    mark: DocxIrParagraphMarkRevision | undefined
+  ): DocxIrParagraph => {
+    const line =
+      own.lineSpacing !== undefined
+        ? compileLineSpacing(own.lineSpacing as never)
+        : cellLine;
+    return {
+      kind: 'paragraph',
+      id,
+      path: scope.path,
+      // A cell paragraph names no style: it takes its run properties from the
+      // cell, not from Normal, so naming one would layer body-prose spacing back
+      // on top of the dense table spacing.
+      children: cellChildren(held, baseStyle, { ...scope, id }, rowRevision),
+      formatting: {
+        alignment: cell.missing
+          ? 'left'
+          : compileAlignment(
+              (own.alignment as typeof cell.horizontalAlignment | undefined) ??
+                cell.horizontalAlignment
+            )!,
+        spacing: {
+          // The cell's own `spacing` wins over the theme's tableCell style, and
+          // a paragraph's own over the cell's.
+          beforeTwips:
+            own.spacing?.before !== undefined
+              ? pointsToTwips(own.spacing.before)
+              : cell.spacing?.before !== undefined
+                ? pointsToTwips(cell.spacing.before)
+                : spacing.before,
+          afterTwips:
+            own.spacing?.after !== undefined
+              ? pointsToTwips(own.spacing.after)
+              : cell.spacing?.after !== undefined
+                ? pointsToTwips(cell.spacing.after)
+                : spacing.after,
+          ...(line
+            ? {
+                ...(line.lineTwips !== undefined
+                  ? { lineTwips: line.lineTwips }
+                  : {}),
+                lineRule: line.lineRule,
+              }
+            : spacing.line !== undefined
+              ? {
+                  lineTwips: spacing.line,
+                  lineRule: lineRule(spacing.lineRule),
+                }
+              : {}),
+        },
+        ...(keepNext || own.keepNext ? { keepNext: true } : {}),
+        ...(own.keepLines ? { keepLines: true } : {}),
+        ...(own.tabStops && own.tabStops.length > 0
+          ? {
+              tabStops: own.tabStops.map((stop) => ({
+                positionTwips: wholeTwips(stop.position),
+                type: (stop.type ?? 'left') as never,
+                ...(stop.leader ? { leader: stop.leader as never } : {}),
+              })),
+            }
+          : {}),
+      },
+      ...(mark ? { markRevision: mark } : {}),
+    };
   };
 
+  // A cell of several paragraphs: one per item, the first under the cell's
+  // own id. A paragraph item may state its own `spacing`, `alignment`,
+  // `font.lineSpacing`, `keepNext`, `keepLines` and `tabStops`. A comment
+  // covers the first; a revision cannot be stated on one.
+  const items = cell.items;
+  const paragraphs: DocxIrParagraph[] = items
+    ? items.map((item, index) => {
+        const props =
+          typeof item === 'object'
+            ? ((item.props ?? {}) as Record<string, any>)
+            : {};
+        return cellParagraph(
+          {
+            ...cell,
+            content: item,
+            items: undefined,
+            ...(index > 0 ? { comment: undefined } : {}),
+          },
+          index === 0 ? scope.id : `${scope.id}:p${index}`,
+          {
+            ...(props.spacing ? { spacing: props.spacing } : {}),
+            ...(props.alignment ? { alignment: props.alignment } : {}),
+            ...(props.font?.lineSpacing !== undefined
+              ? { lineSpacing: props.font.lineSpacing }
+              : {}),
+            ...(props.keepNext === true ? { keepNext: true } : {}),
+            ...(props.keepLines === true ? { keepLines: true } : {}),
+            ...(Array.isArray(props.tabStops)
+              ? { tabStops: props.tabStops }
+              : {}),
+          },
+          // A revision id marks one paragraph mark only.
+          index === 0 ? markRevision : undefined
+        );
+      })
+    : [
+        // A paragraph as a cell's only content brings its tab stops: a tab
+        // in its text goes to them, as in body text.
+        cellParagraph(
+          cell,
+          scope.id,
+          typeof cell.content === 'object' &&
+            cell.content.name === 'paragraph' &&
+            Array.isArray(
+              (cell.content.props as { tabStops?: unknown })?.tabStops
+            )
+            ? {
+                tabStops: (
+                  cell.content.props as {
+                    tabStops: Array<{ position: number }>;
+                  }
+                ).tabStops,
+              }
+            : {},
+          markRevision
+        ),
+      ];
+
   return {
-    children: [paragraph],
+    children: paragraphs,
     ...(cell.missing
       ? {}
       : {
@@ -5539,14 +5990,20 @@ function cellChildren(
   }
   return wrap(
     requireMath(
-      parseInline(text, {
-        base,
-        hyperlinks: true,
-        math: true,
-        ...(words ? { noProofWords: words } : {}),
-        resolvePlaceholder: placeholderResolver(ctx),
-        resolveCrossReference: crossReferenceResolver(ctx, 'table'),
-      }),
+      parseInlineAt(
+        text,
+        {
+          base,
+          hyperlinks: true,
+          math: true,
+          ...(words ? { noProofWords: words } : {}),
+          resolvePlaceholder: placeholderResolver(ctx),
+          resolveCrossReference: crossReferenceResolver(ctx, 'table'),
+        },
+        ctx,
+        'table',
+        scope.path
+      ),
       ctx,
       scope.path
     )
@@ -5739,6 +6196,16 @@ function cellRunFormatting(
     bold: weighted.bold ?? false,
     italic: weighted.italic ?? false,
     ...(cell.font?.underline ? { underline: { type: 'single' } } : {}),
+    ...(cell.font?.case !== undefined ? capsFormatting(cell.font.case) : {}),
+    ...(cell.font?.characterSpacing
+      ? {
+          characterSpacingTwentieths:
+            cell.font.characterSpacing.type === 'condensed'
+              ? -cell.font.characterSpacing.value
+              : cell.font.characterSpacing.value,
+        }
+      : {}),
+    ...(cell.font?.scale ? { scalePercent: cell.font.scale } : {}),
     ...(cell.color || baseStyle.color
       ? { color: irColor(cell.color || baseStyle.color) }
       : {}),

@@ -1777,3 +1777,28 @@ it on both backends. The run is unchanged; what changed is that the compiler
 now also warns `W_UNSUPPORTED_CELL_CONTENT` for each cell that paints it,
 naming the cell, since the only documents still reaching it went round
 validation — a plugin's output, a caller with validation off.
+
+### Page breaks inside a section
+
+Four DOCX corpus goldens move (`text/breaks-and-keeps`,
+`text/all-features-combined`, `headings/pagination-breaks`,
+`theme/example-practice-note`): every case with `pageBreak: true` on a
+`heading` or `paragraph`. That prop now writes `w:pageBreakBefore` on the
+paragraph, as Word's "Page break before" does, instead of closing the section
+and opening a `nextPage` one. The documents render page for page as before
+(checked in LibreOffice: the same page count, every page identical), but with
+one section where they had several, so a section's headers, footers and
+page numbering run on across the break, and a reader that treats the two
+breaks differently — LibreOffice keeps a paragraph's space before after a
+section break and drops it after a page break — lays them out as Word does.
+An empty `paragraph` with `pageBreak` is written as Word's manual page break instead, a `w:br w:type="page"` run as its content; no corpus case has one. `section.pageBreak` and `toc.pageBreak` still start a new section.
+
+### Floating drawings anchored in the paragraph before them
+
+One DOCX corpus golden moves, `blocks/image-floating-wrap-variants`: a
+floating `image` or `text-box` whose vertical position is relative to the
+page or a margin is no longer written in an empty paragraph of its own but
+appended to the paragraph before it, so the text after it no longer moves
+down a line. Its position does not depend on its anchor, so the drawings stay
+where they were (checked in LibreOffice); one placed against its paragraph or
+line keeps its own paragraph.

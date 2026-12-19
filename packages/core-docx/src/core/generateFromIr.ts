@@ -28,6 +28,7 @@ import { desugarExternals } from './desugarExternals';
 import { loadImageResources } from './imageResources';
 import {
   compileDocument,
+  type BlockOrigins,
   type ImageOrigins,
   type UnsupportedComponent,
 } from '../ir/compiler';
@@ -124,6 +125,8 @@ export interface CompiledDocx {
   unsupported: UnsupportedComponent[];
   /** The standard-definition node each image in `ir` was lowered from. */
   imageOrigins: ImageOrigins;
+  /** The component and string each text paragraph of `ir` came from. */
+  blockOrigins: BlockOrigins;
   /**
    * The font faces `embed` mode writes into the package; empty in every other
    * mode. Kept beside the IR rather than in it: they are a resource of this
@@ -193,11 +196,19 @@ async function compileDocumentScoped(
   // fetched for it.
   const hasVisual = collectVisualProps(context.document).length > 0;
   const hasHighcharts = containsComponent(context.document, 'highcharts');
-  const embedding = embedsFonts(options.fonts, options.renderer, warnings);
+  // A document that asks for its fonts embedded (`props.embedFonts`) gets the
+  // `embed` mode when the caller names none; a mode the caller names wins.
+  const fonts =
+    options.fonts?.mode === undefined &&
+    (context.document.props as { embedFonts?: boolean } | undefined)
+      ?.embedFonts === true
+      ? { ...options.fonts, mode: 'embed' as const }
+      : options.fonts;
+  const embedding = embedsFonts(fonts, options.renderer, warnings);
   const resolvedFonts = await resolveDocumentFonts(
     context.document,
     context.theme,
-    options.fonts,
+    fonts,
     warnings,
     hasVisual || hasHighcharts || embedding
   );
@@ -272,6 +283,7 @@ async function compileDocumentScoped(
     required: compiled.required,
     unsupported: compiled.unsupported,
     imageOrigins: compiled.imageOrigins,
+    blockOrigins: compiled.blockOrigins,
     embeddedFonts,
   };
 }

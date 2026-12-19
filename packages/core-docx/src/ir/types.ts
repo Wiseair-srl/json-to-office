@@ -98,6 +98,8 @@ export interface DocxIrSettings {
    * a section's, which is why it is here and not on the page.
    */
   mirrorMargins?: boolean;
+  /** Word's compatibility mode (`w:compatSetting` compatibilityMode); 15 when absent. */
+  compatibilityMode?: number;
   /** Words the proofer should skip, applied as `w:noProof` on matching runs. */
   noProofWords?: string[];
 }
@@ -442,6 +444,11 @@ export interface DocxIrParagraphFormatting {
   keepLines?: boolean;
   pageBreakBefore?: boolean;
   widowControl?: boolean;
+  /**
+   * `w:contextualSpacing`: no space before or after where the neighbour has
+   * the same style. Read by the importer only.
+   */
+  contextualSpacing?: boolean;
   borders?: DocxIrBorders;
   shading?: DocxIrShading;
   /** 0-8. Set explicitly when a paragraph should join the outline. */
@@ -744,6 +751,12 @@ export interface DocxIrChartRun {
    * titles at its own large, bold default.
    */
   textFont: DocxIrChartTextFont;
+  /**
+   * Which parts of `textFont` an imported chart states itself; the rest are
+   * defaults filled in for the renderers. Read by the import only, so a
+   * chart that states nothing keeps the generator's own text style.
+   */
+  statedTextFont?: Partial<DocxIrChartTextFont>;
   altText?: string;
   /** Absent makes it an inline drawing rather than an anchored one. */
   floating?: DocxIrFloating;
@@ -948,6 +961,12 @@ export interface DocxIrParagraph {
   numbering?: DocxIrParagraphNumbering;
   /** Revision applied to the paragraph mark itself. */
   markRevision?: DocxIrParagraphMarkRevision;
+  /**
+   * The paragraph mark's own run formatting: the height of a paragraph with
+   * no text, and the font of a list marker. The importer reads it; the
+   * generator writes it for a list that states its font.
+   */
+  markFormatting?: DocxIrRunFormatting;
   /** Anchor for a floating drawing carried by this paragraph's runs. */
   frame?: DocxIrFrame;
 }
@@ -1135,6 +1154,12 @@ export interface DocxIrTocEntry {
    * without following it anywhere.
    */
   bookmark?: string;
+  /**
+   * The direct formatting of the entry's first run, which Word writes on the
+   * entries of a styled contents: the face and size an entry is drawn in
+   * when they are not its TOC style's. Read by the import only.
+   */
+  formatting?: DocxIrRunFormatting;
 }
 
 /* ------------------------------------------------------------------ *
