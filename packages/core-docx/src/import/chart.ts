@@ -42,6 +42,17 @@ const PLOTS: Record<string, DocxIrChartType> = {
  */
 const MAX_CHART_POINTS = 100_000;
 
+/** The cache or literal a `c:strRef`/`c:numRef`/literal holder carries. */
+function cacheOf(holder: XmlElement | undefined): XmlElement | undefined {
+  if (!holder) return undefined;
+  return (
+    descendants(holder, 'c:strCache')[0] ??
+    descendants(holder, 'c:numCache')[0] ??
+    descendants(holder, 'c:strLit')[0] ??
+    descendants(holder, 'c:numLit')[0]
+  );
+}
+
 /**
  * The cached points of a `c:strRef`/`c:numRef`/literal, in index order. A
  * slot the cache does not fill stays `undefined`, distinct from any value.
@@ -50,12 +61,7 @@ const MAX_CHART_POINTS = 100_000;
 function points(
   holder: XmlElement | undefined
 ): Array<string | undefined> | undefined {
-  if (!holder) return [];
-  const cache =
-    descendants(holder, 'c:strCache')[0] ??
-    descendants(holder, 'c:numCache')[0] ??
-    descendants(holder, 'c:strLit')[0] ??
-    descendants(holder, 'c:numLit')[0];
+  const cache = cacheOf(holder);
   if (!cache) return [];
   const pts = elements(cache, 'c:pt');
   const declared = child(cache, 'c:ptCount')?.attrs.val;
@@ -114,7 +120,9 @@ export function readChart(
   const series: DocxIrChartSeries[] = [];
   const colors: string[] = [];
   for (const ser of elements(plot, 'c:ser')) {
-    const labels = points(child(ser, 'c:cat') ?? child(ser, 'c:xVal'));
+    const categories = child(ser, 'c:cat') ?? child(ser, 'c:xVal');
+    const labels = points(categories);
+    const hasCategories = cacheOf(categories) !== undefined;
     const cached = points(child(ser, 'c:val') ?? child(ser, 'c:yVal'));
     // A gap is not a zero: the IR has no blank point, so such a chart is
     // left to the caller's fallback rather than given a value it never had.
@@ -136,9 +144,10 @@ export function readChart(
       ...(name ? { name } : {}),
       // A series is whole by the time it is IR: one label per value. Only a
       // series with no category cache is numbered; a slot its cache leaves
-      // empty stays a blank category, as Word draws it.
+      // empty, or a cache with no points at all, stays a blank category, as
+      // Word draws it.
       labels: values.map((_, index) =>
-        labels.length === 0 ? String(index + 1) : labels[index] ?? ''
+        hasCategories ? labels[index] ?? '' : String(index + 1)
       ),
       values,
     });

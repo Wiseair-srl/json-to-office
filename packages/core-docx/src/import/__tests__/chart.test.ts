@@ -55,8 +55,14 @@ describe('readChart cached points', () => {
       );
     const gap = `<c:cat><c:strRef><c:strCache><c:ptCount val="3"/>${pt(0, 'A')}${pt(2, 'C')}</c:strCache></c:strRef></c:cat>`;
     expect(labelled(gap)?.series[0].labels).toEqual(['A', '', 'C']);
-    // Numbered labels are only for a series with no category cache at all.
+    // A cache that is present but holds no points is still a cache.
+    const empty = `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$4</c:f><c:strCache><c:ptCount val="0"/></c:strCache></c:strRef></c:cat>`;
+    expect(labelled(empty)?.series[0].labels).toEqual(['', '', '']);
+    // Numbered labels are only for a series with no category cache at all,
+    // a reference without one included.
     expect(labelled('')?.series[0].labels).toEqual(['1', '2', '3']);
+    const uncached = `<c:cat><c:strRef><c:f>Sheet1!$A$2:$A$4</c:f></c:strRef></c:cat>`;
+    expect(labelled(uncached)?.series[0].labels).toEqual(['1', '2', '3']);
   });
 });
 
