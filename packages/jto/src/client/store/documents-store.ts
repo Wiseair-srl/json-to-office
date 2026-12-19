@@ -49,7 +49,7 @@ export type DocumentsActions = {
   createDocument: (
     name: string,
     text: string,
-    opts?: { templateSource?: string }
+    opts?: { templateSource?: string; type?: DocumentType }
   ) => void;
   deleteDocument: (name: string) => void;
   saveDocument: (name: string, text: string) => void;
@@ -119,7 +119,11 @@ export const createDocumentsStore = (
                 // if the document does not exist
                 // Determine document type based on file name and content
                 let docType: DocumentType = 'application/json+report';
-                if (isPluginDocumentName(name)) {
+                if (opts?.type) {
+                  // The caller knows what it is creating (an import makes a
+                  // report and a theme whatever their names say).
+                  docType = opts.type;
+                } else if (isPluginDocumentName(name)) {
                   docType = 'application/typescript+plugin';
                 } else if (
                   name.toLowerCase().includes('theme') ||

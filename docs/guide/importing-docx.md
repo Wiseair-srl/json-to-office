@@ -74,6 +74,14 @@ The result is a list of **proposed patches** (the path of the node, the text bef
 
 What comes back reliably: the text of paragraphs and headings, the items of a `list` component, the cells of a table written in the `columns` shape whose content is a string or a paragraph, inline bold, italic and links, and paragraphs that were added or removed. What cannot come back, and is reported as an edit that cannot be applied: text the generator derives (a table of contents, numbering, fields, captions), text produced by a custom component unless a prop holds it literally, any other text with no prop to map it to (a markdown list inside a paragraph's text, other table shapes or cell content), images that were replaced, added or removed, and charts that were rasterized. Layout is not compared at all: a change that only adjusts layout, such as paragraph spacing, alignment or indentation, can come back as neither a patch nor an unapplied edit, so `proposeCorrections` may return two empty lists for a file whose layout was changed by hand.
 
+## From the playground
+
+In the playground's **New Document** dialog, pick **Import .docx…** under _Base Document_ and choose the file. The name is filled in from the file's name.
+
+The import creates two files: the document, and the theme derived from its styles, named after the document (`annual-report.docx.theme.json` for _Annual report_). If a theme with that name already exists, built-in or in the playground, the new one gets a `-2`, `-3`… suffix, and the document's `theme` points at it. Images come in inlined, so the document previews straight away.
+
+When anything was not carried over exactly, the dialog shows the import report before it closes: what was approximated, replaced by a picture or dropped, and how often.
+
 ## From code
 
 ```ts
