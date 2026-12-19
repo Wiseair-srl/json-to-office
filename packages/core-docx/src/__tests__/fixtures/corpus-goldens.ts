@@ -423,8 +423,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '0ef69f588a56f456cb64af660e4f987ab33b279fa093d829340557e8b917a518',
   'blocks/image-floating-percent-metrics':
     '66576b7508c608a05c41af4cf48b08782776cbc7e0854861da6cb3f3c538451d',
+  // Moved: a page- or margin-placed floating image anchors in the paragraph before it, not an empty one.
   'blocks/image-floating-wrap-variants':
-    'dfb3426d3e25cbad5ede66519b509731bca899130c15ee50526fb494748ba96c',
+    'cc7dfc2ff5766704573c4cf2ba7442a8081db8dc157ba17b03b4a0ce012239dc',
   'blocks/image-floating-rotation-and-visibility':
     '5e5b28ca99d5b6963622f5c1fca3667e392ce851129c6d50d3564649b9b4ffb2',
   'blocks/image-floating-with-caption':

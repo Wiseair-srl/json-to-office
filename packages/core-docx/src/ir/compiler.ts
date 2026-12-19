@@ -541,6 +541,61 @@ const BEFORE_TABLE_TWIPS = 240;
  */
 const BODY_STYLE_IDS = new Set([undefined, 'Normal']);
 
+/** Frames of reference a drawing's vertical position does not take from its anchor. */
+const ANCHOR_FREE_VERTICAL = new Set([
+  'page',
+  'margin',
+  'topMargin',
+  'bottomMargin',
+  'insideMargin',
+  'outsideMargin',
+]);
+
+/**
+ * Anchor a floating text box or picture in the paragraph before it.
+ *
+ * A top-level `text-box` or `image` is compiled into a paragraph of its own,
+ * and that paragraph, empty of text, still takes a line: every floating
+ * watermark or sidebar pushed the text after it down by one. Word anchors
+ * such a drawing in a paragraph of the text, which takes no extra line. When
+ * the drawing is placed vertically against the page or a margin, its anchor
+ * moves nothing on the page, so its run joins the paragraph before it and the
+ * empty paragraph goes. One placed against its paragraph or line keeps its
+ * own, since there the anchor is what it is measured from. In place, on a
+ * section's block list, before tables are separated from their neighbours.
+ */
+function anchorInPrevious(blocks: DocxIrBlock[]): void {
+  for (let i = blocks.length - 1; i > 0; i -= 1) {
+    const block = blocks[i];
+    const previous = blocks[i - 1];
+    if (block.kind !== 'paragraph' || previous.kind !== 'paragraph') continue;
+    if (block.children.length !== 1) continue;
+    const [run] = block.children;
+    if (run.kind !== 'shape' && run.kind !== 'image') continue;
+    const relative = run.floating?.vertical?.relativeTo;
+    if (!relative || !ANCHOR_FREE_VERTICAL.has(relative)) continue;
+    // A bookmark or comment is a run of its own, so a single child rules
+    // them out.
+    if (
+      block.numbering ||
+      block.frame ||
+      block.markRevision ||
+      block.formatting?.pageBreakBefore
+    )
+      continue;
+    // A drawing after a break would be anchored on the page the break opens.
+    if (
+      previous.frame ||
+      previous.children.some(
+        (node) => node.kind === 'pageBreak' || node.kind === 'columnBreak'
+      )
+    )
+      continue;
+    previous.children = [...previous.children, run];
+    blocks.splice(i, 1);
+  }
+}
+
 /**
  * Separate body blocks from the tables they touch.
  *
@@ -858,6 +913,7 @@ function compileSectionBody(
     );
   });
 
+  anchorInPrevious(children);
   separateFromTables(
     children,
     pointsToTwips(getNormalStyle(ctx.theme).spacing?.after ?? 0)
@@ -5673,8 +5729,15 @@ function compileTableCell(
         ? 'left'
         : compileAlignment(cell.horizontalAlignment)!,
       spacing: {
-        beforeTwips: spacing.before,
-        afterTwips: spacing.after,
+        // The cell's own `spacing` wins over the theme's tableCell style.
+        beforeTwips:
+          cell.spacing?.before !== undefined
+            ? pointsToTwips(cell.spacing.before)
+            : spacing.before,
+        afterTwips:
+          cell.spacing?.after !== undefined
+            ? pointsToTwips(cell.spacing.after)
+            : spacing.after,
         ...(cellLine
           ? {
               ...(cellLine.lineTwips !== undefined
