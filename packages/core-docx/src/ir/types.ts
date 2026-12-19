@@ -956,8 +956,9 @@ export interface DocxIrParagraph {
   /** Revision applied to the paragraph mark itself. */
   markRevision?: DocxIrParagraphMarkRevision;
   /**
-   * The paragraph mark's own run formatting. It sets the height of a
-   * paragraph with no text. Read by the importer only.
+   * The paragraph mark's own run formatting: the height of a paragraph with
+   * no text, and the font of a list marker. The importer reads it; the
+   * generator writes it for a list that states its font.
    */
   markFormatting?: DocxIrRunFormatting;
   /** Anchor for a floating drawing carried by this paragraph's runs. */

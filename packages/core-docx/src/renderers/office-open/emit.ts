@@ -1052,10 +1052,10 @@ export function paragraph(
     // table cell, whose run properties come from the cell itself.
     ...(block.styleId ? { style: block.styleId } : {}),
     ...paragraphProperties(block.formatting),
-    ...(block.markRevision || emptyParagraphMark(block)
+    ...(block.markRevision || block.markFormatting || emptyParagraphMark(block)
       ? {
           run: {
-            ...runProperties(emptyParagraphMark(block)),
+            ...runProperties(block.markFormatting ?? emptyParagraphMark(block)),
             ...(block.markRevision ? revisionMark(block.markRevision) : {}),
           },
         }

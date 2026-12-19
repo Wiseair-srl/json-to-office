@@ -2737,6 +2737,20 @@ function compileList(
 
   // One base style for the whole list, resolved once: `font` is a list-level
   // prop, so every item shares it and inline decorators layer on top.
+  // The body style's space-before, which an item gap replaces.
+  const bodySpacing = getNormalStyle(ctx.theme).spacing as
+    | { before?: number }
+    | undefined;
+  const bodyBefore = bodySpacing?.before ?? 0;
+  // `font.lineSpacing` sets every item's line height, as on a paragraph.
+  const listLine = compileLineSpacing(
+    (props.font as Record<string, unknown> | undefined)?.lineSpacing
+  );
+  const hasListFont =
+    props.font !== undefined &&
+    Object.keys(props.font as Record<string, unknown>).some(
+      (key) => key !== 'lineSpacing'
+    );
   const base = runFormatting(
     (props.font ?? {}) as Record<string, any>,
     props,
@@ -2839,7 +2853,10 @@ function compileList(
           styleId: 'Normal',
           formatting: {
             alignment: compileAlignment(props.alignment) ?? 'left',
-            spacing: itemSpacing(props.spacing, index, items.length),
+            spacing: {
+              ...itemSpacing(props.spacing, index, items.length, bodyBefore),
+              ...listLine,
+            },
             // Every item carries the flags, not just the first: keeping a list
             // with what introduces it means keeping it whole.
             ...(props.keepNext !== undefined
@@ -2859,6 +2876,9 @@ function compileList(
             ? { bookmarkName: item.id }
             : {}),
           numbering: { reference, level },
+          // The marker takes its font from the paragraph mark: a list that
+          // states its font gives it to the marker too.
+          ...(hasListFont ? { markFormatting: base } : {}),
         }
       )
     );
@@ -2895,7 +2915,9 @@ type ListItem =
 function itemSpacing(
   spacing: { before?: number; after?: number; item?: number } | undefined,
   index: number,
-  count: number
+  count: number,
+  /** The body style's space-before, in points. */
+  bodyBefore = 0
 ): DocxIrSpacing {
   // `!== undefined`, not truthiness: zero is a value an author can mean, and
   // reading it as "unstated" loses the one instruction that is hardest to give
@@ -2905,6 +2927,10 @@ function itemSpacing(
   const out: DocxIrSpacing = {};
   if (index === 0 && spacing?.before !== undefined) {
     out.beforeTwips = pointsToTwips(spacing.before);
+  } else if (index > 0 && spacing?.item !== undefined && bodyBefore !== 0) {
+    // `item` is the whole gap between two items: the body style's own
+    // space-before is not added on top of it.
+    out.beforeTwips = 0;
   }
   if (index === count - 1) {
     // The item gap is *between* items, so the last item does not get it: with
@@ -3055,6 +3081,8 @@ function paragraphNode(
      */
     commentOpen?: readonly number[];
     commentClose?: readonly number[];
+    /** Formatting of the paragraph mark, which a list marker takes. */
+    markFormatting?: DocxIrRunFormatting;
   }
 ): DocxIrParagraph {
   const { ctx } = scope;
@@ -3106,6 +3134,9 @@ function paragraphNode(
     styleId: options.styleId ?? 'Normal',
     ...(options.frame ? { frame: options.frame } : {}),
     ...(options.formatting ? { formatting: options.formatting } : {}),
+    ...(options.markFormatting
+      ? { markFormatting: options.markFormatting }
+      : {}),
     ...(options.numberingNone
       ? { numbering: { none: true as const } }
       : options.numbering

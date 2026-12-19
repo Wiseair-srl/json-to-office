@@ -756,10 +756,10 @@ export function emitParagraph(
     // table cell, whose run properties come from the cell itself.
     ...(block.styleId ? { style: block.styleId } : {}),
     ...paragraphOptions(block.formatting),
-    ...(block.markRevision || emptyParagraphMark(block)
+    ...(block.markRevision || block.markFormatting || emptyParagraphMark(block)
       ? {
           run: {
-            ...runOptions(emptyParagraphMark(block)),
+            ...runOptions(block.markFormatting ?? emptyParagraphMark(block)),
             ...(block.markRevision ? revisionMark(block.markRevision) : {}),
           },
         }

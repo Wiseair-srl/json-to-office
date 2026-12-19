@@ -22,6 +22,7 @@ import type {
   DocxIrBlock,
   DocxIrBorder,
   DocxIrBorders,
+  DocxIrIndent,
   DocxIrFloating,
   DocxIrImageRun,
   DocxIrInline,
@@ -1879,9 +1880,43 @@ export class Decompiler {
     const usedLevels = new Set(
       listItems.map((item) => (typeof item === 'string' ? 0 : item.level ?? 0))
     );
+    // An indent written on the item itself wins over its level's, as in
+    // Word; the first item of each level that states one speaks for it.
+    const ownIndent = new Map<number, DocxIrIndent>();
+    items.forEach((item) => {
+      const indent = item.formatting?.indent;
+      const level =
+        item.numbering && !item.numbering.none ? item.numbering.level : 0;
+      if (
+        indent &&
+        (indent.leftTwips !== undefined || indent.hangingTwips !== undefined) &&
+        !ownIndent.has(level)
+      ) {
+        ownIndent.set(level, indent);
+      }
+    });
     const levels = (definition?.levels ?? [])
       .filter((level) => usedLevels.has(level.level))
-      .map((level) => this.listLevel(level, pointer));
+      .map((level) => {
+        const own = ownIndent.get(level.level);
+        return this.listLevel(
+          own
+            ? {
+                ...level,
+                indent: {
+                  ...level.indent,
+                  ...(own.leftTwips !== undefined
+                    ? { leftTwips: own.leftTwips }
+                    : {}),
+                  ...(own.hangingTwips !== undefined
+                    ? { hangingTwips: own.hangingTwips }
+                    : {}),
+                },
+              }
+            : level,
+          pointer
+        );
+      });
 
     const first = truths[0];
     const last = truths[truths.length - 1];
@@ -1893,7 +1928,12 @@ export class Decompiler {
       spacing: {
         before: points(first.spacing?.beforeTwips ?? 0),
         after: points(last.spacing?.afterTwips ?? 0),
-        item: points(first.spacing?.afterTwips ?? 0),
+        // The gap between two items is the first's space after and the
+        // next one's space before.
+        item: points(
+          (first.spacing?.afterTwips ?? 0) +
+            (truths.length > 1 ? truths[1].spacing?.beforeTwips ?? 0 : 0)
+        ),
       },
       alignment: alignmentProp(first.alignment),
       ...shared.props,
