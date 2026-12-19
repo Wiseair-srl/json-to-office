@@ -385,6 +385,51 @@ export function deriveTheme(
   const themeStyles: Record<string, unknown> = {
     normal: themeStyle(normal, roles),
   };
+  // Word writes a styled contents' look on its entries' runs, not only on
+  // the TOC styles: per level, the most common such formatting.
+  const entryLooks = new Map<number, Map<string, number>>();
+  const collectEntries = (blocks: readonly DocxIrBlock[]): void => {
+    for (const block of blocks) {
+      if (block.kind === 'toc') {
+        for (const entry of block.cachedEntries ?? []) {
+          if (!entry.formatting) continue;
+          const { fontFamily, sizeHalfPoints, bold, italic, color } =
+            entry.formatting;
+          const key = JSON.stringify({
+            fontFamily,
+            sizeHalfPoints,
+            bold,
+            italic,
+            color: color?.hex,
+          });
+          const counts = entryLooks.get(entry.level) ?? new Map();
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+          entryLooks.set(entry.level, counts);
+        }
+      } else if (block.kind === 'table') {
+        for (const row of block.rows)
+          for (const cell of row.cells) collectEntries(cell.children);
+      }
+    }
+  };
+  for (const section of ir.sections) collectEntries(section.children);
+  const entryLook = (
+    level: number
+  ):
+    | {
+        fontFamily?: string;
+        sizeHalfPoints?: number;
+        bold?: boolean;
+        italic?: boolean;
+        color?: string;
+      }
+    | undefined => {
+    const counts = entryLooks.get(level);
+    if (!counts) return undefined;
+    const [key] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    return JSON.parse(key);
+  };
+
   const targets = new Map<string, StyleTarget>();
   for (const style of ir.styles.paragraph) {
     const target = roleOf(style.id);
@@ -400,6 +445,15 @@ export function deriveTheme(
       const stops = (resolved.paragraph.tabStops ?? []).filter(
         (stop) => stop.type !== 'clear' && stop.positionTwips >= 0
       );
+      const look = entryLook(Number(tocLevel));
+      if (look) {
+        const role = look.fontFamily ? roles.get(look.fontFamily) : undefined;
+        if (role) entry.font = role;
+        if (look.sizeHalfPoints) entry.size = look.sizeHalfPoints / 2;
+        if (look.bold !== undefined) entry.bold = look.bold;
+        if (look.italic !== undefined) entry.italic = look.italic;
+        if (look.color) entry.color = `#${look.color.toUpperCase()}`;
+      }
       themeStyles[`TOC${tocLevel}`] = {
         ...entry,
         ...(stops.length > 0

@@ -1136,6 +1136,7 @@ class Parser {
     let text = '';
     let depth = outerDepth;
     let done = false;
+    let formatting: DocxIrRunFormatting | undefined;
     const walk = (element: XmlElement): void => {
       for (const node of element.children) {
         if (done || !isElement(node)) continue;
@@ -1147,6 +1148,12 @@ class Parser {
           // nested field (PAGEREF) is the page number.
           if (type === 'begin' && depth > 1 && text) done = true;
         } else if (node.name === 'w:t') {
+          if (!text && textOf(node).trim()) {
+            formatting = readRunProperties(
+              child(element, 'w:rPr'),
+              this.fonts
+            ).formatting;
+          }
           text += textOf(node);
         } else if (node.name === 'w:tab' && text) {
           done = true;
@@ -1159,7 +1166,14 @@ class Parser {
     text = text.trim();
     if (!text) return undefined;
     const anchor = descendants(paragraph, 'w:hyperlink')[0]?.attrs['w:anchor'];
-    return { text, level, ...(anchor ? { bookmark: anchor } : {}) };
+    return {
+      text,
+      level,
+      ...(anchor ? { bookmark: anchor } : {}),
+      ...(formatting && Object.keys(formatting).length > 0
+        ? { formatting }
+        : {}),
+    };
   }
 
   private readParagraph(element: XmlElement): {

@@ -1148,6 +1148,12 @@ export interface DocxIrTocEntry {
    * without following it anywhere.
    */
   bookmark?: string;
+  /**
+   * The direct formatting of the entry's first run, which Word writes on the
+   * entries of a styled contents: the face and size an entry is drawn in
+   * when they are not its TOC style's. Read by the import only.
+   */
+  formatting?: DocxIrRunFormatting;
 }
 
 /* ------------------------------------------------------------------ *
