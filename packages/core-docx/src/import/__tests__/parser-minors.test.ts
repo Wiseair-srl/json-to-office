@@ -211,6 +211,17 @@ describe('parser review edge cases', () => {
     ).toHaveLength(2);
   });
 
+  it('reports a w-prefixed paragraph in an unknown namespace', async () => {
+    const custom = `<w:p xmlns:w="urn:custom"><w:r><w:t>hidden</w:t></w:r></w:p>`;
+    const { ir, findings } = parseDocx(await withBody(custom));
+    expect(JSON.stringify(ir.sections[0].children)).not.toContain('hidden');
+    expect(
+      findings
+        .filter((f) => f.construct === 'unknown-element')
+        .map((f) => f.detail)
+    ).toContain('{urn:custom}p');
+  });
+
   it('uses the VML preview when the modern picture has no image', async () => {
     const id = await imageRelId();
     const alternate = (fallbackId: string) =>

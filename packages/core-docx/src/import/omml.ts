@@ -140,11 +140,19 @@ function escapeText(text: string): string {
   return out;
 }
 
+/**
+ * A space inside `\\text{…}`, out of reach of the cleanup of generated
+ * separators. U+0000 cannot occur in XML text, so it never collides.
+ */
+const KEPT_SPACE = '\u0000';
+
 /** Literal text for `\\text{…}`, its special characters escaped, not dropped. */
 function escapeNormalText(text: string): string {
   let out = '';
   for (const char of text) {
     if (char === '\\') out += '\\textbackslash{}';
+    // Kept from the final space cleanup: literal text keeps its spacing.
+    else if (char === ' ') out += KEPT_SPACE;
     else if ('#$%&_{}'.includes(char)) out += `\\${char}`;
     else out += char;
   }
@@ -283,5 +291,7 @@ function convertChildren(parent: XmlElement): string {
 
 /** The LaTeX for one `m:oMath`. */
 export function ommlToLatex(math: XmlElement): string {
-  return convertChildren(math).replace(/ {2,}/g, ' ');
+  return convertChildren(math)
+    .replace(/ {2,}/g, ' ')
+    .replaceAll(KEPT_SPACE, ' ');
 }

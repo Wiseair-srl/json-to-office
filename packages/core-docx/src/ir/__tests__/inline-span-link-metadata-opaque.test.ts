@@ -33,3 +33,32 @@ describe('span syntax in a link destination or title', () => {
     });
   });
 });
+
+describe('a span wrapping a link with span syntax in its title', () => {
+  it('is not refused as a nested span', () => {
+    const [link] = parseInline(
+      '[[guide](https://example.test "[draft]{size=1}")]{color=FF0000}',
+      { base: {}, hyperlinks: true }
+    );
+    expect(link).toMatchObject({
+      kind: 'hyperlink',
+      tooltip: '[draft]{size=1}',
+      children: [
+        {
+          kind: 'text',
+          text: 'guide',
+          formatting: { color: { hex: 'FF0000' } },
+        },
+      ],
+    });
+  });
+
+  it('still refuses a span in the link text', () => {
+    expect(() =>
+      parseInline('[[[a]{size=1}](https://example.test)]{color=FF0000}', {
+        base: {},
+        hyperlinks: true,
+      })
+    ).toThrow(/cannot hold another span/);
+  });
+});

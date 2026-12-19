@@ -336,6 +336,8 @@ class InlineWriter {
           if (id) {
             this.linksOrNotes += 1;
             out.push({ kind: 'raw', text: `[^${id}]` });
+            // A marker is content: a break after it is not a leading one.
+            scope.sawContent = true;
           }
           break;
         }
@@ -370,7 +372,11 @@ class InlineWriter {
         case 'shape':
         case 'chart':
         case 'drawingGroup':
-          ctx.onObject?.(node);
+          if (ctx.onObject) {
+            ctx.onObject(node);
+            // A taken object comes before a break that follows it.
+            scope.sawContent = true;
+          }
           break;
         case 'bookmarkEnd':
         case 'commentRangeEnd':

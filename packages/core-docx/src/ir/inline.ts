@@ -24,6 +24,7 @@ import {
   inlineMathSpans,
   parseSpanAttributes,
   scanSpans,
+  spansOutsideLinkTargets,
   type InlineSpan,
 } from '@json-to-office/shared-docx';
 import type { DocxIrInline, DocxIrRunFormatting, DocxIrTextRun } from './types';
@@ -265,6 +266,11 @@ export interface ParseInlineOptions {
    */
   spanMath?: boolean;
   /**
+   * @internal The run formatting keys the enclosing span states, through its
+   * attributes or its character style: a field inside the span shows them too.
+   */
+  spanKeys?: ReadonlySet<string>;
+  /**
    * Lower `[text](target)` into hyperlink nodes.
    *
    * Off by default: a component that does not accept links renders the
@@ -340,13 +346,17 @@ export function parseInline(
 ): DocxIrInline[] {
   if (options.spanScan !== 'off') {
     const found = findSpans(text, options);
-    if (found.length > 0) {
-      if (options.spanScan === 'inside') {
-        throw new InlineSpanError(
-          'A span cannot hold another span; write adjacent spans instead',
-          found[0].raw
-        );
-      }
+    // A span in a link's destination or title is characters, not a span: the
+    // link parser puts it back as written, so it holds nothing.
+    const nested =
+      options.spanScan === 'inside' ? spansOutsideLinkTargets(text, found) : [];
+    if (nested.length > 0) {
+      throw new InlineSpanError(
+        'A span cannot hold another span; write adjacent spans instead',
+        nested[0].raw
+      );
+    }
+    if (found.length > 0 && options.spanScan !== 'inside') {
       return parseInline(withSpanTokens(text, found), {
         ...options,
         spanScan: 'off',
@@ -497,6 +507,10 @@ function parseSpan(
     spanTable: undefined,
     spanScan: 'inside',
     spanMath: undefined,
+    spanKeys: new Set([
+      ...Object.keys(style?.formatting ?? {}),
+      ...Object.keys(attributes.formatting),
+    ]),
   });
   return style ? withStyleId(nodes, style.styleId) : nodes;
 }
@@ -683,6 +697,8 @@ function parsePlaceholders(
         // A field run carries only the character formatting a reader sees on
         // the number itself. Proofing language, scale and letter spacing are
         // properties of prose, and the pipeline has never put them on a field.
+        // Inside a span, the visible formatting the span states is added:
+        // `[{PAGE}]{highlight=yellow}` highlights the page number.
         const formatting = emptyToUndefined({
           fontFamily: options.base.fontFamily,
           sizeHalfPoints: options.base.sizeHalfPoints,
@@ -690,6 +706,7 @@ function parsePlaceholders(
           bold: options.base.bold,
           italic: options.base.italic,
           underline: options.base.underline,
+          ...spanFieldFormatting(options),
         });
         out.push({
           kind: 'field',
@@ -717,6 +734,31 @@ function parsePlaceholders(
 
   if (lastIndex < normalized.length) literal(normalized.slice(lastIndex));
   if (out.length === 0 && normalized) literal(normalized);
+  return out;
+}
+
+/** The visible run formatting a span can put on a field inside it. */
+const SPAN_FIELD_KEYS = [
+  'strike',
+  'doubleStrike',
+  'superScript',
+  'subScript',
+  'smallCaps',
+  'allCaps',
+  'highlight',
+  'shading',
+] as const satisfies ReadonlyArray<keyof DocxIrRunFormatting>;
+
+/** Of `SPAN_FIELD_KEYS`, those the enclosing span states, as resolved. */
+function spanFieldFormatting(options: ParseInlineOptions): DocxIrRunFormatting {
+  const out: DocxIrRunFormatting = {};
+  const keys = options.spanKeys;
+  if (!keys) return out;
+  for (const key of SPAN_FIELD_KEYS) {
+    if (keys.has(key) && options.base[key] !== undefined) {
+      (out as Record<string, unknown>)[key] = options.base[key];
+    }
+  }
   return out;
 }
 

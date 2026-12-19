@@ -98,5 +98,12 @@ describe('readChart what the IR cannot hold', () => {
       );
     expect(bubble('')?.chartType).toBe('bubble');
     expect(bubble(`<c:bubbleSize>${values}</c:bubbleSize>`)).toBeUndefined();
+    // A reference with no cache still names a third dimension.
+    expect(
+      bubble(
+        '<c:bubbleSize><c:numRef><c:f>Sheet1!$C$2:$C$3</c:f></c:numRef></c:bubbleSize>'
+      )
+    ).toBeUndefined();
+    expect(bubble('<c:bubbleSize/>')).toBeUndefined();
   });
 });

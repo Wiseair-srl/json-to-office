@@ -10,7 +10,8 @@
  * Element and attribute names come back under canonical prefixes (`w:p`,
  * `r:id`, `a:blip`) whatever prefix the producer bound, so the parser can
  * match names as strings. Both the transitional and the strict OOXML
- * namespaces map to the same prefix.
+ * namespaces map to the same prefix. A name in an unknown namespace never
+ * passes for a known one: under a known prefix or none it is `{uri}local`.
  */
 
 export interface XmlElement {
@@ -76,6 +77,9 @@ const CANONICAL_PREFIX: Record<string, string> = {
   'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas': 'wpc',
   'http://schemas.microsoft.com/office/drawing/2016/SVG/main': 'asvg',
 };
+
+/** Every prefix a known namespace is reported under, `''` included. */
+const CANONICAL_PREFIXES = new Set(Object.values(CANONICAL_PREFIX));
 
 const ENTITIES: Record<string, string> = {
   amp: '&',
@@ -153,10 +157,19 @@ export function parseXml(
     // An unprefixed attribute is in no namespace, whatever the default is.
     if (isAttribute && prefix === '') return raw;
     const uri = lookup(scope, prefix);
-    if (uri === undefined) return raw;
+    // Unbound, or `xmlns=""`: in no namespace, named as written.
+    if (uri === undefined || uri === '') return raw;
     const canonical = CANONICAL_PREFIX[uri];
-    if (canonical === undefined) return raw;
-    return canonical === '' ? local : `${canonical}:${local}`;
+    if (canonical !== undefined) {
+      return canonical === '' ? local : `${canonical}:${local}`;
+    }
+    // An unknown namespace keeps a prefix of its own, which no known name
+    // uses. Bound to a prefix a known namespace is reported under (`w` to
+    // `urn:custom`), or to the default, it would pass for that namespace's
+    // element: it is named by its URI instead, which no XML name can spell.
+    return prefix !== '' && !CANONICAL_PREFIXES.has(prefix)
+      ? raw
+      : `{${uri}}${local}`;
   };
 
   while (at < text.length) {
