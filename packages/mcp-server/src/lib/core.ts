@@ -182,3 +182,51 @@ async function load(format: FormatName): Promise<LoadedCore | undefined> {
     return undefined;
   }
 }
+
+/** One construct the importer did not carry over exactly. */
+export interface DocxImportFinding {
+  construct: string;
+  outcome: 'approximate' | 'rasterize' | 'drop';
+  label: string;
+  where: string;
+  detail?: string;
+}
+
+/** What `importDocx` answers, as far as this server reads it. */
+export interface DocxImportResult {
+  document: Record<string, unknown>;
+  theme: { name: string } & Record<string, unknown>;
+  report: {
+    findings: DocxImportFinding[];
+    summary: Record<DocxImportFinding['outcome'], number>;
+    constructs: Array<{
+      construct: string;
+      label: string;
+      outcome: DocxImportFinding['outcome'];
+      count: number;
+    }>;
+  };
+}
+
+export type DocxImporter = (
+  bytes: Uint8Array,
+  options?: { themeName?: string; limits?: { maxArchiveBytes?: number } }
+) => Promise<DocxImportResult>;
+
+/**
+ * The DOCX core's importer, or undefined when the core cannot be loaded here.
+ *
+ * Loaded on its own rather than through `loadCore`: nothing else needs it, and
+ * a core old enough to export no importer must not cost discovery its themes.
+ */
+export async function loadDocxImporter(): Promise<DocxImporter | undefined> {
+  if (!resolver) return undefined;
+  try {
+    const core = (await import(
+      pathToFileURL(resolver.resolve(CORE_SPECIFIERS.docx)).href
+    )) as { importDocx?: DocxImporter };
+    return typeof core.importDocx === 'function' ? core.importDocx : undefined;
+  } catch {
+    return undefined;
+  }
+}

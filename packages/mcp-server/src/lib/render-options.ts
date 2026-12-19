@@ -13,6 +13,7 @@
  * halves are reported by the same builder so they read the same.
  */
 
+import { readFile } from 'fs/promises';
 import path from 'path';
 
 import type { FormatAdapter, FormatName } from './adapters.js';
@@ -112,6 +113,23 @@ export function resolveThemePathOption(
   }
   const root = baseDir === undefined ? process.cwd() : path.resolve(baseDir);
   return { ok: true, path: path.resolve(root, themePath) };
+}
+
+/**
+ * Whether a resolved `themePath` names a theme a render will actually load.
+ *
+ * `jto-ops` falls back to the document's own theme when the file is missing or
+ * is not JSON, saying so in a host note. Validation asks the same question
+ * first, so it only stops reporting an unknown `props.theme` when something
+ * really takes its place.
+ */
+export async function themeFileLoads(themePath: string): Promise<boolean> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(themePath, 'utf8'));
+    return typeof parsed === 'object' && parsed !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -74,6 +74,7 @@ describe('tool surface', () => {
       'jto_preview',
       'jto_critique',
       'jto_docx_diff',
+      'jto_docx_import',
       'jto_workspace_create',
       'jto_workspace_inspect',
       'jto_workspace_patch',

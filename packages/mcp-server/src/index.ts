@@ -72,6 +72,11 @@ export {
 } from './lib/output-root.js';
 
 export {
+  DEFAULT_MAX_IMPORT_BYTES,
+  MAX_IMPORT_BYTES_ENV,
+} from './lib/import-limits.js';
+
+export {
   JOURNAL_ENV,
   JOURNAL_VERSION,
   type JournalCallLine,

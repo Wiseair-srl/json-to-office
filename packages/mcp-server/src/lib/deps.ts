@@ -11,6 +11,7 @@ import { MAX_INLINE_ARTIFACT_BYTES } from './artifacts.js';
 import { createCritiqueLog, type CritiqueLog } from './critique-log.js';
 import { createJournal, type Journal } from './journal.js';
 import { createOutputRoot, type OutputRoot } from './output-root.js';
+import { maxImportBytesFrom } from './import-limits.js';
 import { SERVER_VERSION } from './version.js';
 import { getWorkspaceStore, type WorkspaceStore } from './workspace-store.js';
 import {
@@ -43,6 +44,8 @@ export interface ToolDeps {
   workspacePersistence?: WorkspacePersistence;
   /** Ceiling for `outputMode: 'base64'`, in bytes. */
   maxInlineArtifactBytes: number;
+  /** Largest `.docx` `jto_docx_import` reads, in bytes. */
+  maxImportBytes: number;
   /**
    * The connection's critique rounds (#345).
    *
@@ -76,6 +79,8 @@ export interface CreateToolDepsOptions {
   journal?: Journal;
   getAdapter?: (format: FormatName) => FormatAdapter;
   maxInlineArtifactBytes?: number;
+  /** Absent, `JTO_MCP_MAX_IMPORT_BYTES` decides, then the default. */
+  maxImportBytes?: number;
 }
 
 export function createToolDeps(options: CreateToolDepsOptions = {}): ToolDeps {
@@ -104,6 +109,7 @@ export function createToolDeps(options: CreateToolDepsOptions = {}): ToolDeps {
     ...(workspacePersistence !== undefined && { workspacePersistence }),
     maxInlineArtifactBytes:
       options.maxInlineArtifactBytes ?? MAX_INLINE_ARTIFACT_BYTES,
+    maxImportBytes: options.maxImportBytes ?? maxImportBytesFrom(options.env),
     critiques: options.critiques ?? createCritiqueLog(),
     ...(journal !== undefined && { journal }),
   };

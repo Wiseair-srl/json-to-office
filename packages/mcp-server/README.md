@@ -80,17 +80,18 @@ Pin a version by asking for one — `npx -y @json-to-office/mcp-server@1.0.0` �
 
 ## Options
 
-| Flag / variable          | Meaning                                                                                                                                                                                                                                                          |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--output-dir <path>`    | Where generated files are written. Highest precedence.                                                                                                                                                                                                           |
-| `JTO_MCP_OUTPUT_DIR`     | Same, when the flag is absent.                                                                                                                                                                                                                                   |
-| _(neither output flag)_  | A per-connection directory under the system temp dir.                                                                                                                                                                                                            |
-| `--workspace-dir <path>` | Where workspace revisions are mirrored, so they outlive the connection.                                                                                                                                                                                          |
-| `JTO_MCP_WORKSPACE_DIR`  | Same, when the flag is absent.                                                                                                                                                                                                                                   |
-| _(neither ws flag)_      | Workspaces are memory-only: handles end with the connection. This is the default.                                                                                                                                                                                |
-| `JTO_MCP_JOURNAL`        | Append one JSON line per tool call here, and keep each delivered document beside it in `<file>.documents/`. For measurement runs; off by default. It records option values, digests and diagnostic codes, not document text, apart from the delivered documents. |
-| `LIBREOFFICE_PATH`       | LibreOffice binary, for preview and the docx `visual` component.                                                                                                                                                                                                 |
-| `PDFTOPPM_PATH`          | poppler `pdftoppm` binary, for preview.                                                                                                                                                                                                                          |
+| Flag / variable            | Meaning                                                                                                                                                                                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--output-dir <path>`      | Where generated files are written. Highest precedence.                                                                                                                                                                                                           |
+| `JTO_MCP_OUTPUT_DIR`       | Same, when the flag is absent.                                                                                                                                                                                                                                   |
+| _(neither output flag)_    | A per-connection directory under the system temp dir.                                                                                                                                                                                                            |
+| `--workspace-dir <path>`   | Where workspace revisions are mirrored, so they outlive the connection.                                                                                                                                                                                          |
+| `JTO_MCP_WORKSPACE_DIR`    | Same, when the flag is absent.                                                                                                                                                                                                                                   |
+| _(neither ws flag)_        | Workspaces are memory-only: handles end with the connection. This is the default.                                                                                                                                                                                |
+| `JTO_MCP_MAX_IMPORT_BYTES` | Largest `.docx` `jto_docx_import` reads from a path, in bytes. Default 26214400 (25 MiB).                                                                                                                                                                        |
+| `JTO_MCP_JOURNAL`          | Append one JSON line per tool call here, and keep each delivered document beside it in `<file>.documents/`. For measurement runs; off by default. It records option values, digests and diagnostic codes, not document text, apart from the delivered documents. |
+| `LIBREOFFICE_PATH`         | LibreOffice binary, for preview and the docx `visual` component.                                                                                                                                                                                                 |
+| `PDFTOPPM_PATH`            | poppler `pdftoppm` binary, for preview.                                                                                                                                                                                                                          |
 
 ## Contracts
 
@@ -117,9 +118,11 @@ Pin a version by asking for one — `npx -y @json-to-office/mcp-server@1.0.0` �
 
 `jto_workspace_snapshot` before a restructuring you could not cleanly undo.
 
+**Starting from a Word file** replaces step 3: `jto_docx_import` turns an existing `.docx` into a workspace, a derived theme and a report of what did not carry over exactly. Pass the `themePath` it returns to `jto_validate`, `jto_preview` and `jto_generate` from then on.
+
 ## Tools
 
-Fifteen tools, in the order `tools/list` reports them.
+Sixteen tools, in the order `tools/list` reports them.
 
 | Tool                     | Purpose                                                                                                |
 | ------------------------ | ------------------------------------------------------------------------------------------------------ |
@@ -132,6 +135,7 @@ Fifteen tools, in the order `tools/list` reports them.
 | `jto_preview`            | Renders selected pages to PNG, inline as images or written under the output root.                      |
 | `jto_critique`           | Renders evidence and the rubric to judge against, then records that verdict against a revision.        |
 | `jto_docx_diff`          | A redline `.docx` with native Word tracked changes, plus a summary of what could not be tracked.       |
+| `jto_docx_import`        | An existing `.docx` becomes a workspace, a derived theme file and a report of what was approximated.   |
 | `jto_workspace_create`   | Hold a document server-side; returns a handle and revision 1.                                          |
 | `jto_workspace_inspect`  | Read a whole document, or only the JSON Pointers you name.                                             |
 | `jto_workspace_patch`    | Apply an RFC 6902 patch atomically; bumps the revision.                                                |
@@ -147,7 +151,7 @@ Call this first.
 
 **In** — `includePreviewDependencies` (boolean, default true): probe the filesystem for LibreOffice and poppler.
 
-**Out** — `server` `{name, package, version, protocolTransport}`; `runtime` `{node, platform, arch}`; `packages` (installed versions of `jto-ops`, `shared*`, `core-docx`, `core-pptx` — a render is a function of the document plus these); `formats[]` `{name, extension, label, rendererIds}` with defaults first; `workspaces` `{available, open, persistent, root?}`; `output` `{root, ephemeral, maxInlineArtifactBytes}`; `previewDependencies` `{libreoffice, pdftoppm}`, each `{available, path?, envVar, searched[]}`, absent when not probed.
+**Out** — `server` `{name, package, version, protocolTransport}`; `runtime` `{node, platform, arch}`; `packages` (installed versions of `jto-ops`, `shared*`, `core-docx`, `core-pptx` — a render is a function of the document plus these); `formats[]` `{name, extension, label, rendererIds}` with defaults first; `workspaces` `{available, open, persistent, root?}`; `output` `{root, ephemeral, maxInlineArtifactBytes}`; `import` `{maxFileBytes, maxBase64Bytes}` (what `jto_docx_import` accepts); `previewDependencies` `{libreoffice, pdftoppm}`, each `{available, path?, envVar, searched[]}`, absent when not probed.
 
 The probe is a PATH walk, not a `--version` spawn: `jto_info` is a per-connection discovery call and a cold `soffice --version` costs about a second. It therefore reports a binary that exists, not a binary that works; a real preview settles the rest.
 
@@ -185,7 +189,7 @@ The scaffold is schema- and semantic-valid, carries the block definitions it inv
 
 ### `jto_validate`
 
-**In** — `format` (required); document source; `renderer` (validate against this profile instead of the document's own, for this check only); `baseDir` (what relative image paths resolve against — pass the one you will generate with); `quality` `{profile?, policy?}`; `maxDiagnostics` (1–1000, default 100 — errors are kept ahead of warnings when the cap bites).
+**In** — `format` (required); document source; `renderer` (validate against this profile instead of the document's own, for this check only); `themePath` (the theme file you will generate with: the document is judged on it, and a `props.theme` the file supplies is not reported as unknown); `baseDir` (what relative image paths resolve against — pass the one you will generate with); `quality` `{profile?, policy?}`; `maxDiagnostics` (1–1000, default 100 — errors are kept ahead of warnings when the cap bites).
 
 **Out** — `valid`, `generationReady` (`valid` and no `{{…}}` scaffold marker left — the state `jto_generate` accepts), `scaffoldMarkers` (how many remain), `format`, `renderer` (when one was requested), `source` `{origin, handle?, revision?}`, `counts` `{error, warning, info}` (before any cap), `truncated`, `profileId` (the quality profile the analysis ran under).
 
@@ -238,6 +242,24 @@ DOCX only.
 **Out** — `summary` `{tracked: {modified, inserted, deleted}, untracked[], unchangedBlocks, notes[]}`; `artifact` (unless `dryRun`); `redline` (the redline document JSON, only when asked for); `dryRun`; `before` and `after` source summaries.
 
 Both sides are validated before the walk, and their diagnostics are tagged with `context.side`. So is an image the redline could not render: `E_ASSET_UNREADABLE` at its pointer in whichever document names it. Read `summary.untracked`: changes with no native Word revision — tables, images, charts — are invisible as revisions inside the file itself.
+
+### `jto_docx_import`
+
+DOCX only. Start from an existing Word file instead of an empty document.
+
+**In** — exactly one of `path` (the `.docx` on the server's machine, resolved against `baseDir` or the working directory) or `base64` (its bytes, for a client that cannot share a path); `themeName` (lowercase letters, digits, `-`, `_`; default derived from the file name, `imported` for `base64`); `title` (default the file name); `images` (`files`, the default, or `inline`); `maxFindings` (0–1000, default 100).
+
+**Out** — `handle`, `revision` and the `workspace` record; `themeName` and `themePath`; `imagesDir`; `report` `{summary: {approximate, rasterize, drop}, constructs[], findings[], findingsTotal, findingsOmitted}`; `stats` `{bytesIn, documentBytes, images, imageFiles?, imageBytes?}`; `next`.
+
+The document is not returned: it sits behind the handle, to be read with `jto_workspace_inspect` and edited with `jto_workspace_patch`. Fidelity is measured per document, not promised — `report.constructs` lists each construct that was approximated (still editable), replaced by the picture the file carried, or dropped, and is always complete; `report.findings` locates each occurrence and is the part `maxFindings` caps.
+
+**The theme.** The imported document names a theme derived from the file's own styles, written to the output root as `<themeName>.docx.theme.json`. It is not a built-in, so pass `themePath` to `jto_validate`, `jto_preview` and `jto_generate`; without it validation reports `W_UNKNOWN_THEME` and a render falls back to the house default. A name derived from the file takes a numeric suffix rather than overwrite a theme already filed; a `themeName` you give replaces the theme of that name.
+
+**Images.** The importer inlines every picture as a data URL, which makes the JSON larger than the Word file: a 12.6 MB report of 132 photographs imports to 22.7 MB, over the 16 MiB a workspace holds. So by default each raster image (PNG, JPEG, GIF, BMP) is written once to `<themeName>.docx.media/` under the output root and the document names it by absolute path — the workspace stays small, and a picture never travels through `jto_workspace_inspect`. The document then depends on those files: set `--output-dir` so they are not in a temp directory that ends with the connection. `images: "inline"` keeps the importer's self-contained form and is refused with `E_DOCUMENT_TOO_LARGE` when the result is over the workspace limit.
+
+**Limits.** A file over `JTO_MCP_MAX_IMPORT_BYTES` (25 MiB by default, the playground's figure) is refused before it is read. `base64` is held to the inline artifact ceiling, 4 MiB decoded: it is the same payload as `outputMode: "base64"` travelling the other way, bounded by the same stdio frame and the same context window. `jto_info.import` reports both.
+
+Anything that is not a `.docx` is refused by its extension, and the importer refuses a macro-enabled package, an archive that inflates implausibly and bytes that are not a Word package, each under its own `E_IMPORT_*` code. A refused import opens no workspace and leaves no files.
 
 ### Workspaces
 
@@ -358,6 +380,16 @@ The cores name their generation warnings in a dialect of their own too — bare 
 | `E_INVALID_POINTER`                | A JSON Pointer is not RFC 6901.                                                                             |
 | `E_PATCH_FAILED`                   | An operation could not be applied.                                                                          |
 | `E_PATCH_TEST_FAILED`              | A `test` operation did not hold.                                                                            |
+| `E_IMPORT_SOURCE_MISSING`          | `jto_docx_import` was given neither `path` nor `base64`.                                                    |
+| `E_IMPORT_SOURCE_AMBIGUOUS`        | It was given both.                                                                                          |
+| `E_IMPORT_EXTENSION`               | The file to import does not end in `.docx`.                                                                 |
+| `E_IMPORT_UNREADABLE`              | The file to import cannot be read, or `base64` does not decode.                                             |
+| `E_IMPORT_THEME_NAME`              | `themeName` is not a name a theme file can carry.                                                           |
+| `E_IMPORT_TOO_LARGE`               | The file is over the import cap, or one of the importer's own size limits.                                  |
+| `E_IMPORT_NOT_DOCX`                | The bytes are not a Word package.                                                                           |
+| `E_IMPORT_MACRO_ENABLED`           | The package carries macros.                                                                                 |
+| `E_IMPORT_COMPRESSION_RATIO`       | A part inflates far beyond what Office produces.                                                            |
+| `E_IMPORT_MALFORMED`               | The package is a Word file the importer cannot parse.                                                       |
 | `E_OUTPUT_ROOT_ESCAPE`             | A file name would land outside the output root.                                                             |
 | `E_ARTIFACT_TOO_LARGE`             | `outputMode: "base64"` was asked for above the inline limit.                                                |
 | `E_UNKNOWN_RENDERER`               | The renderer id does not exist for this format.                                                             |

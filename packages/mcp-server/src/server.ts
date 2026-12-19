@@ -27,6 +27,7 @@ import { register as registerGenerate } from './tools/generate.js';
 import { register as registerPreview } from './tools/preview.js';
 import { register as registerCritique } from './tools/critique.js';
 import { register as registerDiff } from './tools/diff.js';
+import { register as registerImport } from './tools/import.js';
 import { register as registerWorkspace } from './tools/workspace.js';
 import { register as registerResources } from './resources/index.js';
 import { register as registerPrompts } from './prompts/index.js';
@@ -59,6 +60,8 @@ Design workflow — theme, structure, fill, check, ship:
 3. FILL. Write content into that structure — by fill-map pointer with jto_workspace_patch when you scaffolded. Prefer named styles and theme colour tokens over raw sizes and hex, so a theme swap restyles the whole document instead of half of it. Every component's design note in jto_discover says what good use of it looks like.
 4. CHECK. jto_validate after each edit, then jto_preview when the question is visual. jto_preview with contactSheet: true tiles every page into one image — the way to see whether the deck holds together. When the question is whether it is good enough to send, jto_critique inspect renders the evidence and the rubric for you to judge, and jto_critique record files that verdict against the exact revision you saw — a ship verdict must repair, or accept with a reason, every integrity finding the inspection showed; three recorded iterate rounds is the limit.
 5. SHIP. jto_generate. It refuses a document that still carries an unfilled {{…}} scaffold slot; jto_validate says generationReady when none remains.
+
+Starting from an existing Word file instead: jto_docx_import turns a .docx into a workspace holding its authoring JSON, plus a theme derived from its styles and a report of what was approximated or dropped. Pass the themePath it returns to jto_validate, jto_preview and jto_generate.
 
 Working rules:
 - Discover before authoring. Call jto_info first, then jto_discover and jto_describe_component (or read the jto:// resources) for the components, renderer ids and design notes a format actually supports. Read jto://guide/design/<format> once per document: the themes, profiles, rules and blocks in one page, generated from the same data jto_validate enforces — a theme paints, a profile requires.
@@ -186,6 +189,7 @@ export function createServer(deps: ToolDeps): McpServer {
   registerPreview(server, deps);
   registerCritique(server, deps);
   registerDiff(server, deps);
+  registerImport(server, deps);
   registerWorkspace(server, deps);
   registerResources(server, deps);
   registerPrompts(server, deps);
