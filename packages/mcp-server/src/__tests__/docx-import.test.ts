@@ -7,7 +7,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { execFile } from 'node:child_process';
 import { promises as fsPromises } from 'node:fs';
+import { promisify } from 'node:util';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -352,6 +354,19 @@ describe('refusals', () => {
     expect(codes(out)).toEqual([ERROR_CODES.IMPORT_UNREADABLE]);
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'refuses a FIFO named like a Word file without waiting on it',
+    async () => {
+      const fifo = path.join(scratch, 'pipe.docx');
+      await promisify(execFile)('mkfifo', [fifo]);
+      // Nothing ever writes to it: a blocking open would hang right here.
+      const out = await refused({ path: fifo });
+      expect(codes(out)).toEqual([ERROR_CODES.IMPORT_UNREADABLE]);
+      expect(out.diagnostics[0].message).toContain('not a file');
+    },
+    10_000
+  );
+
   it('passes the importer code through for bytes that are no Word package', async () => {
     const file = path.join(scratch, 'fake.docx');
     await fs.writeFile(file, 'this is not a zip archive');
@@ -540,6 +555,79 @@ describe('files on disk', () => {
         ]);
         expect(new Set(results.map((out) => out.imagesDir)).size).toBe(4);
       } finally {
+        await first.close();
+        await second.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    "does not let one server's refusal take another server's theme",
+    async () => {
+      const { createMemoryWorkspaceStore } = await import(
+        '../workspace/store.js'
+      );
+      // Server A writes its theme, then sits in `create` until released, and
+      // is refused: the window in which B, left to run, would replace the
+      // theme and then lose it to A's rollback.
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let entered: () => void = () => undefined;
+      const inCreate = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const store = createMemoryWorkspaceStore({ maxDocumentBytes: 64 });
+      const first = await connect({
+        workspaces: () => ({
+          ...store,
+          available: true,
+          create: async (input) => {
+            entered();
+            await gate;
+            return store.create(input);
+          },
+        }),
+      });
+      const second = await connect({}, first.root);
+      try {
+        const refusedImport = first.import({
+          path: reportPath,
+          themeName: 'house',
+        });
+        await inCreate;
+        const competing = second.import({
+          path: reportPath,
+          themeName: 'house',
+          title: 'theirs',
+        });
+        // Time for B to run to the end, were nothing holding it back.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        release();
+
+        const [refusedOut, competingOut] = await Promise.all([
+          refusedImport,
+          competing,
+        ]);
+        expect(codes(refusedOut)).toEqual([
+          WORKSPACE_ERROR_CODES.DOCUMENT_TOO_LARGE,
+        ]);
+        expect(competingOut.ok, JSON.stringify(competingOut.diagnostics)).toBe(
+          true
+        );
+        // B's theme is where B was told it is, and still what B wrote.
+        const bytes = await fs.readFile(competingOut.themePath, 'utf8');
+        expect(JSON.parse(bytes).name).toBe('house');
+        const generated = await second.callTool('jto_generate', {
+          format: 'docx',
+          handle: competingOut.handle,
+          themePath: competingOut.themePath,
+        });
+        expect(generated.ok, JSON.stringify(generated.diagnostics)).toBe(true);
+      } finally {
+        release();
         await first.close();
         await second.close();
       }

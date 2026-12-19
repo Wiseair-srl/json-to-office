@@ -155,7 +155,14 @@ async function readPath(
   // rather than read to wherever it has got to.
   let handle: Awaited<ReturnType<typeof fs.open>>;
   try {
-    handle = await fs.open(resolved, 'r');
+    // Non-blocking, so opening a FIFO that happens to be named `*.docx`
+    // returns at once and is refused below as "not a file", instead of
+    // holding a threadpool thread until a writer turns up. The flag does not
+    // exist on Windows, and changes nothing for a regular file.
+    handle = await fs.open(
+      resolved,
+      fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)
+    );
   } catch (error) {
     return unreadable(
       (error as NodeJS.ErrnoException).code === 'ENOENT'
