@@ -19,6 +19,7 @@ export const API_ENDPOINTS = {
   generate: `${FORMAT_API}/generate`,
   validate: `${FORMAT_API}/validate`,
   diff: `${FORMAT_API}/diff`,
+  import: `${FORMAT_API}/import`,
   fonts: {
     catalog: `${API_BASE_URL}/fonts/catalog`,
     materialize: `${API_BASE_URL}/fonts/materialize`,

@@ -53,7 +53,20 @@ import {
   type DocumentFormData,
 } from '../../lib/validation';
 import { FORMAT } from '../../lib/env';
-import { createMinimalTheme } from '@json-to-office/shared-docx';
+import {
+  BUILT_IN_DOCX_THEME_NAMES,
+  createMinimalTheme,
+} from '@json-to-office/shared-docx';
+import { Badge } from '../ui/badge';
+import {
+  MAX_DOCX_IMPORT_BYTES,
+  dedupeThemeName,
+  documentNameFromFile,
+  importDocxFile,
+  themeNameFromDocumentName,
+  type DocxImportReport,
+  type ImportOutcome,
+} from '../../lib/docx-import';
 
 type FileKind = 'document' | 'theme' | 'plugin';
 
@@ -99,6 +112,32 @@ interface DiscoveredItem {
 }
 
 const EMPTY_TEMPLATE_VALUE = '__empty__';
+const IMPORT_DOCX_VALUE = '__import_docx__';
+
+const OUTCOME_LABELS: Record<ImportOutcome, string> = {
+  approximate: 'approximated',
+  rasterize: 'replaced by a picture',
+  drop: 'dropped',
+};
+
+/**
+ * `name`, or `name (2)`, `name (3)`… with its extension kept, whichever no
+ * document uses yet.
+ */
+function uniqueDocumentName(name: string, taken: { name: string }[]): string {
+  const extMatch = name.match(
+    /(\.(pptx|docx)(\.theme)?\.json|\.json|\.component\.ts)$/i
+  );
+  const ext = extMatch ? extMatch[0] : '';
+  const baseName = name.slice(0, name.length - ext.length);
+  let deduped = name;
+  let counter = 1;
+  while (taken.some((d) => d.name === deduped)) {
+    counter++;
+    deduped = `${baseName} (${counter})${ext}`;
+  }
+  return deduped;
+}
 
 function DocumentFormDialogContent({
   mode,
@@ -145,7 +184,19 @@ function DocumentFormDialogContent({
     closeDocument,
     documentTypes,
   } = useDocumentsStore((state) => state);
-  const { updateTheme, removeTheme } = useThemesStore((state) => state);
+  const { updateTheme, removeTheme, customThemes } = useThemesStore(
+    (state) => state
+  );
+  // Word import: the file picked, and the report shown once it is imported.
+  const canImportDocx =
+    kind === 'document' && mode === 'create' && FORMAT === 'docx';
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<{
+    documentName: string;
+    themeName: string;
+    report: DocxImportReport;
+  } | null>(null);
   const renameBrowserPlugin = useBrowserPluginsStore((s) => s.rename);
   const removeBrowserPlugin = useBrowserPluginsStore((s) => s.remove);
   const renameThreadsForDocument = useChatStore(
@@ -304,14 +355,87 @@ function DocumentFormDialogContent({
       setSelectedItemContent(null);
       setTemplateStatus('idle');
       setSelectedPath(defaultTemplatePath);
+      setImportFile(null);
+      setImportError(null);
+      setImportResult(null);
     }
   }, [form, shouldReset]);
+
+  /**
+   * Import the picked Word file: the derived theme is filed as a theme of its
+   * own, named after the document, and the document references it.
+   */
+  const importDocx = async (name: string) => {
+    if (!importFile) {
+      toast({
+        title: 'Choose a .docx file to import',
+        variant: 'destructive',
+      });
+      return;
+    }
+    let documentName = name.trim();
+    if (!/\.docx\.json$/i.test(documentName)) {
+      documentName = documentName.replace(/\.json$/i, '') + '.docx.json';
+    }
+    documentName = uniqueDocumentName(documentName, documents);
+
+    // A theme name nobody resolves yet: not a built-in, not a theme the
+    // playground holds, not the stem of a theme file that exists.
+    const taken = new Set<string>([
+      ...BUILT_IN_DOCX_THEME_NAMES,
+      ...Object.values(customThemes).map((theme) => theme.name),
+      ...documents
+        .filter((d) => /\.docx\.theme\.json$/i.test(d.name))
+        .map((d) => d.name.replace(/\.docx\.theme\.json$/i, '')),
+    ]);
+    const themeName = dedupeThemeName(
+      themeNameFromDocumentName(documentName),
+      taken
+    );
+    const themeFile = `${themeName}.docx.theme.json`;
+
+    let imported;
+    try {
+      imported = await importDocxFile(importFile, themeName);
+    } catch (error) {
+      toast({
+        title: `Could not import ${importFile.name}`,
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // The theme first, so the document's first preview already resolves it.
+    const themeText = JSON.stringify(imported.theme, null, 2);
+    createDocument(themeFile, themeText, { type: 'application/json+theme' });
+    updateTheme(themeFile, themeText);
+    createDocument(documentName, JSON.stringify(imported.document, null, 2), {
+      type: 'application/json+report',
+    });
+    openDocument(documentName);
+
+    if (imported.report.findings.length === 0) {
+      toast({
+        title: `Imported ${documentName}`,
+        description: `Everything was carried over, with theme ${themeName}.`,
+      });
+      postSubmit();
+      return;
+    }
+    setImportResult({ documentName, themeName, report: imported.report });
+  };
 
   const onSubmit = form.handleSubmit(async ({ name, template }) => {
     setIsSubmitting(true);
     try {
       // Add a small delay to show loading state for UX
       await new Promise((resolve) => setTimeout(resolve, 200));
+
+      if (mode === 'create' && selectedPath === IMPORT_DOCX_VALUE) {
+        await importDocx(name as string);
+        return;
+      }
 
       if (mode === 'create') {
         const selectedItem = selectedPath
@@ -458,18 +582,7 @@ function DocumentFormDialogContent({
         }
 
         // Auto-suffix if a document with this name already exists
-        const extMatch = finalName.match(
-          /(\.(pptx|docx)(\.theme)?\.json|\.json|\.component\.ts)$/i
-        );
-        const ext = extMatch ? extMatch[0] : '';
-        const baseName = finalName.slice(0, finalName.length - ext.length);
-        let deduped = finalName;
-        let counter = 1;
-        while (documents.some((d) => d.name === deduped)) {
-          counter++;
-          deduped = `${baseName} (${counter})${ext}`;
-        }
-        finalName = deduped;
+        finalName = uniqueDocumentName(finalName, documents);
 
         createDocument(finalName, content);
         openDocument(finalName);
@@ -522,6 +635,64 @@ function DocumentFormDialogContent({
     }
   });
 
+  if (importResult) {
+    const { summary, constructs } = importResult.report;
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>Import report</DialogTitle>
+          <DialogDescription>
+            Created {importResult.documentName} with theme{' '}
+            {importResult.themeName}. Some of the Word file was not carried over
+            exactly.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 py-4">
+          <div className="flex flex-wrap gap-2 text-sm">
+            {(Object.keys(OUTCOME_LABELS) as ImportOutcome[]).map((outcome) => (
+              <span key={outcome} className="text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  {summary[outcome] ?? 0}
+                </span>{' '}
+                {OUTCOME_LABELS[outcome]}
+              </span>
+            ))}
+          </div>
+          <ul className="max-h-[300px] overflow-auto rounded-md border divide-y text-sm">
+            {constructs.map((entry) => (
+              <li
+                key={`${entry.construct}:${entry.outcome}`}
+                className="flex items-center justify-between gap-3 px-3 py-2"
+              >
+                <span>
+                  {entry.label}
+                  {entry.count > 1 && (
+                    <span className="text-muted-foreground">
+                      {' '}
+                      × {entry.count}
+                    </span>
+                  )}
+                </span>
+                <Badge
+                  variant={
+                    entry.outcome === 'drop' ? 'destructive' : 'secondary'
+                  }
+                >
+                  {OUTCOME_LABELS[entry.outcome]}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <DialogFooter>
+          <Button type="button" onClick={postSubmit}>
+            Done
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
   return (
     <Form {...form}>
       <form onSubmit={onSubmit}>
@@ -564,6 +735,18 @@ function DocumentFormDialogContent({
                   </FormLabel>
                   <Select
                     onValueChange={(path) => {
+                      if (path === IMPORT_DOCX_VALUE) {
+                        field.onChange(undefined);
+                        setSelectedPath(IMPORT_DOCX_VALUE);
+                        setSelectedItemContent(null);
+                        if (importFile) {
+                          form.setValue(
+                            'name',
+                            documentNameFromFile(importFile.name)
+                          );
+                        }
+                        return;
+                      }
                       if (path === EMPTY_TEMPLATE_VALUE) {
                         field.onChange(undefined);
                         form.setValue('name', '');
@@ -593,6 +776,11 @@ function DocumentFormDialogContent({
                           ? `Starter ${FORMAT} component`
                           : `Empty ${kind}`}
                       </SelectItem>
+                      {canImportDocx && (
+                        <SelectItem value={IMPORT_DOCX_VALUE}>
+                          Import .docx…
+                        </SelectItem>
+                      )}
                       {Object.entries(groupedItems).map(([location, items]) => {
                         if (items.length === 0) return null;
 
@@ -638,10 +826,45 @@ function DocumentFormDialogContent({
                       })}
                     </SelectContent>
                   </Select>
+                  {selectedPath === IMPORT_DOCX_VALUE && (
+                    <div className="flex flex-col gap-1">
+                      <Input
+                        type="file"
+                        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        aria-label="Word file to import"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0] ?? null;
+                          if (file && file.size > MAX_DOCX_IMPORT_BYTES) {
+                            setImportFile(null);
+                            setImportError(
+                              `The file is larger than ${MAX_DOCX_IMPORT_BYTES / (1024 * 1024)} MB.`
+                            );
+                            return;
+                          }
+                          setImportError(null);
+                          setImportFile(file);
+                          if (file) {
+                            form.setValue(
+                              'name',
+                              documentNameFromFile(file.name),
+                              { shouldValidate: true }
+                            );
+                          }
+                        }}
+                      />
+                      {importError && (
+                        <p className="text-destructive text-sm">
+                          {importError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <FormDescription>
                     {kind === 'plugin'
                       ? 'Start from the starter component, or copy a plugin discovered on disk — the copy is renamed "<name>-custom" so both can exist'
-                      : `Start empty or select a discovered ${kind} as a starting point`}
+                      : canImportDocx
+                        ? 'Start empty, copy a discovered document, or import a Word file with a theme derived from its styles'
+                        : `Start empty or select a discovered ${kind} as a starting point`}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -659,7 +882,9 @@ function DocumentFormDialogContent({
               <>
                 <Spinner size="sm" className="mr-2" />
                 {mode === 'create'
-                  ? 'Creating...'
+                  ? selectedPath === IMPORT_DOCX_VALUE
+                    ? 'Importing...'
+                    : 'Creating...'
                   : mode === 'update'
                     ? 'Saving...'
                     : 'Deleting...'}
