@@ -451,6 +451,7 @@ function paragraphsOf(ir: DocxIR): DocxIrParagraph[] {
 interface NoteUse {
   /** What the note is matched by: its plain text. */
   key: string;
+  noteKind: 'footnote' | 'endnote';
   label: string;
   /** The paragraph that refers to the note, to find its place. */
   hostId?: string;
@@ -480,6 +481,7 @@ function notesOf(ir: DocxIR): NoteUse[] {
         );
         out.push({
           key: text,
+          noteKind: node.noteKind,
           label: `[${node.noteKind}: ${text}]`,
           hostId,
           paragraphs,
@@ -915,7 +917,15 @@ export async function proposeCorrections(
   const importedA = await decompileDocx(parsedA, { promoteSpansAfter: 0 });
   const importedB = await decompileDocx(parsedB, { promoteSpansAfter: 0 });
 
-  const tracked = paragraphsOf(parsedB.ir).some(
+  // Notes count for whether the file carries tracked changes, though they
+  // take no part in aligning blocks.
+  const noteBlocks = [...parsedB.ir.footnotes, ...parsedB.ir.endnotes].flatMap(
+    (note) => note.children
+  );
+  const tracked = [
+    ...paragraphsOf(parsedB.ir),
+    ...paragraphsIn(noteBlocks),
+  ].some(
     (p) => p.markRevision !== undefined || revisionOf(p.children) !== undefined
   );
   const blocksA = blocksOf(importedA, parsedA.ir, { tracked: false });
@@ -1146,24 +1156,33 @@ export async function proposeCorrections(
 
   // Pictures: no prop of the source is traced to an image, so a picture that
   // was replaced, added or removed is reported for a person to carry over.
-  const paragraphIndex = (
+  /** The aligned position of a paragraph, or of the nearest one before it with text. */
+  const alignedIndex = (
     side: 'a' | 'b',
     ir: DocxIR
-  ): ((paragraphId: string) => string | undefined) => {
+  ): ((paragraphId: string) => number | undefined) => {
     const order = paragraphsOf(ir).map((p) => p.id);
     const at = new Map<string, number>();
     aligned.forEach((entry, index) => {
       for (const id of entry[side]?.irIds ?? []) at.set(id, index);
     });
     return (paragraphId) => {
-      // The paragraph itself, or the nearest one before it with text.
       for (let p = order.indexOf(paragraphId); p >= 0; p -= 1) {
         const index = at.get(order[p]);
-        if (index === undefined) continue;
-        return (aligned[index].a?.source ?? anchor(index, -1)?.source)
-          ?.nodePath;
+        if (index !== undefined) return index;
       }
       return undefined;
+    };
+  };
+  const paragraphIndex = (
+    side: 'a' | 'b',
+    ir: DocxIR
+  ): ((paragraphId: string) => string | undefined) => {
+    const indexOf = alignedIndex(side, ir);
+    return (paragraphId) => {
+      const index = indexOf(paragraphId);
+      if (index === undefined) return undefined;
+      return (aligned[index].a?.source ?? anchor(index, -1)?.source)?.nodePath;
     };
   };
   const imagesA = imagesOf(parsedA.ir);
@@ -1201,22 +1220,75 @@ export async function proposeCorrections(
   // Footnotes and endnotes: the importer keeps their text in a prop of the
   // paragraph that refers to them, renumbered, with no origin of its own, so
   // an edit there is reported rather than proposed.
+  //
+  // Notes are compared where they are used: by the aligned paragraph that
+  // refers to them and by kind. Two notes that swap text are then two edits,
+  // each at its own paragraph, not one note matched across the document.
   const notesA = notesOf(parsedA.ir);
   const notesB = notesOf(parsedB.ir);
-  const keptNotesA = new Set<number>();
-  const keptNotesB = new Set<number>();
-  for (const [i, j] of matchSequences(
-    notesA.map((note) => note.key),
-    notesB.map((note) => note.key)
+  const placeA = alignedIndex('a', parsedA.ir);
+  const placeB = alignedIndex('b', parsedB.ir);
+  const groups = new Map<
+    string,
+    { order: number; a: NoteUse[]; b: NoteUse[] }
+  >();
+  const group = (
+    note: NoteUse,
+    place: (paragraphId: string) => number | undefined
+  ) => {
+    const index = note.hostId ? place(note.hostId) : undefined;
+    const key = `${index ?? '-'}:${note.noteKind}`;
+    let entry = groups.get(key);
+    if (!entry) {
+      entry = { order: index ?? -1, a: [], b: [] };
+      groups.set(key, entry);
+    }
+    return entry;
+  };
+  for (const note of notesA) group(note, placeA).a.push(note);
+  for (const note of notesB) group(note, placeB).b.push(note);
+  const noteEdits: { before?: NoteUse; after?: NoteUse }[] = [];
+  const strayA: NoteUse[] = [];
+  const strayB: NoteUse[] = [];
+  for (const { a, b } of [...groups.values()].sort(
+    (x, y) => x.order - y.order
   )) {
-    keptNotesA.add(i);
-    keptNotesB.add(j);
+    const keptA = new Set<number>();
+    const keptB = new Set<number>();
+    for (const [i, j] of matchSequences(
+      a.map((note) => note.key),
+      b.map((note) => note.key)
+    )) {
+      keptA.add(i);
+      keptB.add(j);
+    }
+    const goneA = a.filter((_, index) => !keptA.has(index));
+    const newB = b.filter((_, index) => !keptB.has(index));
+    const paired = Math.min(goneA.length, newB.length);
+    for (let at = 0; at < paired; at += 1) {
+      noteEdits.push({ before: goneA[at], after: newB[at] });
+    }
+    strayA.push(...goneA.slice(paired));
+    strayB.push(...newB.slice(paired));
   }
-  const goneNotes = notesA.filter((_, index) => !keptNotesA.has(index));
-  const newNotes = notesB.filter((_, index) => !keptNotesB.has(index));
-  for (let at = 0; at < Math.max(goneNotes.length, newNotes.length); at += 1) {
-    const before = goneNotes[at];
-    const after = newNotes[at];
+  // A note left over on one side only, as when the paragraph referring to it
+  // was rewritten past alignment, still matches the same note on the other.
+  const keptStrayA = new Set<number>();
+  const keptStrayB = new Set<number>();
+  for (const [i, j] of matchSequences(
+    strayA.map((note) => `${note.noteKind}:${note.key}`),
+    strayB.map((note) => `${note.noteKind}:${note.key}`)
+  )) {
+    keptStrayA.add(i);
+    keptStrayB.add(j);
+  }
+  strayA.forEach((before, index) => {
+    if (!keptStrayA.has(index)) noteEdits.push({ before });
+  });
+  strayB.forEach((after, index) => {
+    if (!keptStrayB.has(index)) noteEdits.push({ after });
+  });
+  for (const { before, after } of noteEdits) {
     const near = after?.hostId
       ? nearB(after.hostId)
       : before?.hostId

@@ -3,8 +3,12 @@ import { Command } from 'commander';
 import {
   existsSync,
   linkSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +17,9 @@ import { registerCoreCommands } from '../../cli-register';
 import {
   assertDistinctPaths,
   assertImportablePackage,
+  caseInsensitiveDir,
   correctionsBaseline,
+  type CaseProbeFs,
   parseMinScore,
 } from '../import';
 
@@ -155,6 +161,103 @@ describe('import and corrections destinations', () => {
       ).not.toThrow();
     }
   );
+});
+
+describe('whether a directory ignores case', () => {
+  /** The real file system, recording every path the check touches. */
+  function recordingFs(touched: string[]): CaseProbeFs {
+    return {
+      list: (d) => (touched.push(d), readdirSync(d)),
+      identity: (p) => (touched.push(p), lstatSync(p)),
+      createExclusive: (p) => {
+        touched.push(p);
+        writeFileSync(p, '', { flag: 'wx' });
+      },
+      remove: (p) => (touched.push(p), unlinkSync(p)),
+    };
+  }
+
+  it('decides by an entry inside the directory, creating nothing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jto-case-entry-'));
+    writeFileSync(join(dir, 'Entry.txt'), 'x');
+    const touched: string[] = [];
+    const answer = caseInsensitiveDir(dir, recordingFs(touched));
+    expect(answer).toBe(existsSync(join(dir, 'eNTRY.TXT')));
+    expect(touched).toEqual([
+      dir,
+      join(dir, 'Entry.txt'),
+      join(dir, 'eNTRY.TXT'),
+    ]);
+    expect(readdirSync(dir)).toEqual(['Entry.txt']);
+  });
+
+  it('probes an empty directory with a file it then removes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jto-case-empty-'));
+    const touched: string[] = [];
+    const answer = caseInsensitiveDir(dir, recordingFs(touched));
+    const probe = touched[1];
+    expect(probe.startsWith(join(dir, '.jto-case-probe-'))).toBe(true);
+    expect(touched.at(-1)).toBe(probe);
+    expect(readdirSync(dir)).toEqual([]);
+    writeFileSync(join(dir, 'Probe'), 'x');
+    expect(answer).toBe(existsSync(join(dir, 'pROBE')));
+  });
+
+  it('counts an unwritable directory with no usable entry as case-sensitive', () => {
+    const fs: CaseProbeFs = {
+      list: () => ['123'],
+      identity: () => ({ dev: 1, ino: 1 }),
+      createExclusive: () => {
+        throw new Error('EACCES');
+      },
+      remove: () => {},
+    };
+    expect(caseInsensitiveDir('/mnt/data', fs)).toBe(false);
+  });
+
+  it('follows the rules inside a mount point, not its parent', () => {
+    // A case-insensitive volume mounted at /mnt/vol under a case-sensitive
+    // root: only lookups inside /mnt/vol may decide.
+    const inode: Record<string, number> = {
+      '/mnt/vol': 1,
+      '/mnt/vol/Report.json': 2,
+      '/mnt/vol/rEPORT.JSON': 2,
+    };
+    const asked: string[] = [];
+    const fs: CaseProbeFs = {
+      list: () => ['Report.json'],
+      identity: (p) => {
+        asked.push(p);
+        if (!(p in inode)) throw new Error('ENOENT');
+        return { dev: 7, ino: inode[p] };
+      },
+      createExclusive: () => {
+        throw new Error('unexpected probe');
+      },
+      remove: () => {},
+    };
+    expect(caseInsensitiveDir('/mnt/vol', fs)).toBe(true);
+    expect(asked.every((p) => p.startsWith('/mnt/vol/'))).toBe(true);
+  });
+
+  it('counts a directory holding two names differing only in case as case-sensitive', () => {
+    const fs: CaseProbeFs = {
+      list: () => ['a.json', 'A.JSON'],
+      identity: () => ({ dev: 1, ino: 1 }),
+      createExclusive: () => {
+        throw new Error('unexpected probe');
+      },
+      remove: () => {},
+    };
+    expect(caseInsensitiveDir('/x', fs)).toBe(false);
+  });
+
+  it('agrees with the file system on the temp directory', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jto-case-real-'));
+    const answer = caseInsensitiveDir(dir);
+    mkdirSync(join(dir, 'sub'));
+    expect(answer).toBe(existsSync(join(dir, 'SUB')));
+  });
 });
 
 describe('docx compare package policy', () => {

@@ -384,3 +384,77 @@ describe('matchSequences and diffWords, bounded', () => {
     expect(rebuilt('insert')).toBe(`Same ${after} end`);
   });
 });
+
+describe('proposeCorrections, notes', () => {
+  /** Rewrite the footnotes part of the generated document. */
+  const editNotes = (source: unknown, rewrite: (xml: string) => string) =>
+    edit(source, (zip) => {
+      const notes = zip.readAsText('word/footnotes.xml');
+      const next = rewrite(notes);
+      if (next === notes) throw new Error('The edit changed nothing');
+      zip.updateFile('word/footnotes.xml', Buffer.from(next));
+    });
+
+  it('counts a tracked change inside a footnote as tracked', async () => {
+    const source = doc([
+      paragraph('Claim[^a].', {
+        footnotes: [{ id: 'a', text: 'The original source.' }],
+      }),
+    ]);
+    const result = await proposeCorrections(
+      source,
+      await editNotes(source, (notes) => {
+        const at = notes.indexOf('The original source.');
+        if (at === -1) throw new Error('No note to edit');
+        const close = notes.indexOf('</w:p>', at);
+        return (
+          notes.slice(0, close) +
+          '<w:ins w:id="902" w:author="Dana" w:date="2026-03-01T10:00:00Z"><w:r><w:t xml:space="preserve"> Checked.</w:t></w:r></w:ins>' +
+          notes.slice(close)
+        );
+      })
+    );
+    expect(result.tracked).toBe(true);
+    expect(result.patches).toEqual([]);
+  });
+
+  it('reports two footnotes that swap text as two edits, each at its paragraph', async () => {
+    const source = doc([
+      paragraph('First claim[^a].', {
+        footnotes: [{ id: 'a', text: 'Source one.' }],
+      }),
+      paragraph('Second claim[^b].', {
+        footnotes: [{ id: 'b', text: 'Source two.' }],
+      }),
+      paragraph('Third claim[^c].', {
+        footnotes: [{ id: 'c', text: 'Source three.' }],
+      }),
+    ]);
+    const result = await proposeCorrections(
+      source,
+      await editNotes(source, (notes) =>
+        notes
+          .replace('Source one.', '\u0000')
+          .replace('Source two.', 'Source one.')
+          .replace('\u0000', 'Source two.')
+      )
+    );
+    expect(result.patches).toEqual([]);
+    expect(result.unapplied).toEqual([
+      expect.objectContaining({
+        kind: 'changed',
+        before: expect.stringContaining('Source one.'),
+        after: expect.stringContaining('Source two.'),
+        reason: expect.stringMatching(/footnote/i),
+        near: '/children/0/children/0',
+      }),
+      expect.objectContaining({
+        kind: 'changed',
+        before: expect.stringContaining('Source two.'),
+        after: expect.stringContaining('Source one.'),
+        reason: expect.stringMatching(/footnote/i),
+        near: '/children/0/children/1',
+      }),
+    ]);
+  });
+});
