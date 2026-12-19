@@ -200,6 +200,65 @@ describe('shared options', () => {
   });
 });
 
+describe('jto_docx_import', () => {
+  const find = () => tools.find((tool) => tool.name === 'jto_docx_import');
+
+  it('is advertised, with an output schema an agent can plan against', () => {
+    const tool = find();
+    expect(tool).toBeDefined();
+    expect(Object.keys(tool?.outputSchema?.properties ?? {})).toEqual(
+      expect.arrayContaining([
+        'handle',
+        'revision',
+        'themeName',
+        'themePath',
+        'report',
+        'stats',
+        'next',
+      ])
+    );
+    // The document is megabytes and stays behind the handle.
+    expect(tool?.outputSchema?.properties?.document).toBeUndefined();
+  });
+
+  // `path` and `base64` are the two ways a file gets in. Neither is required
+  // by the schema, because the rule is "exactly one" and the tool answers a
+  // breach of it with a code an agent can act on rather than an AJV message.
+  it('takes a file by path or by base64, and requires neither', () => {
+    const tool = find();
+    expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+      'base64',
+      'baseDir',
+      'images',
+      'maxFindings',
+      'path',
+      'themeName',
+      'title',
+    ]);
+    expect(tool?.inputSchema.properties?.path?.type).toBe('string');
+    expect(tool?.inputSchema.properties?.base64?.type).toBe('string');
+    expect(tool?.inputSchema.required).toBeUndefined();
+  });
+
+  it('writes files, and reads nothing but the file it is given', () => {
+    const tool = find();
+    expect(tool?.annotations?.readOnlyHint).toBe(false);
+    expect(tool?.annotations?.destructiveHint).toBe(false);
+    expect(tool?.annotations?.openWorldHint).toBe(false);
+  });
+
+  // An agent imports, then validates: the option that makes the derived theme
+  // resolve has to exist on every tool the import points it at.
+  it('names a themePath every tool it sends the agent to accepts', () => {
+    for (const name of ['jto_validate', 'jto_preview', 'jto_generate']) {
+      const tool = tools.find((candidate) => candidate.name === name);
+      expect(tool?.inputSchema.properties?.themePath?.type, name).toBe(
+        'string'
+      );
+    }
+  });
+});
+
 describe('annotations', () => {
   it('describes render-side filesystem and network effects', () => {
     for (const name of ['jto_generate', 'jto_docx_diff', 'jto_preview']) {

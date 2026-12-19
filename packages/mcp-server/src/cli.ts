@@ -17,6 +17,7 @@ import { createToolDeps } from './lib/deps.js';
 import { JOURNAL_ENV } from './lib/journal.js';
 import { OUTPUT_DIR_ENV } from './lib/output-root.js';
 import { WORKSPACE_DIR_ENV } from './workspace/persistence.js';
+import { MAX_IMPORT_BYTES_ENV } from './lib/import-limits.js';
 import { SERVER_VERSION } from './lib/version.js';
 
 interface ParsedArgs {
@@ -105,6 +106,8 @@ Options:
 Environment:
   ${OUTPUT_DIR_ENV}    Output root, when --output-dir is absent.
   ${WORKSPACE_DIR_ENV} Workspace root, when --workspace-dir is absent.
+  ${MAX_IMPORT_BYTES_ENV} Largest .docx jto_docx_import reads, in bytes
+                        (default 26214400, 25 MiB).
   ${JOURNAL_ENV}       Append a JSONL line per tool call to this file, and keep
                         each delivered document beside it. For measurement
                         runs; off by default.

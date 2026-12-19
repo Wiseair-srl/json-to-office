@@ -171,6 +171,16 @@ export const ERROR_CODES = {
   CRITIQUE_OPEN_FINDINGS: 'E_CRITIQUE_OPEN_FINDINGS',
   /** A ship verdict was filed over integrity findings it accepted; they are still in the document. */
   CRITIQUE_FINDINGS_ACCEPTED: 'W_CRITIQUE_FINDINGS_ACCEPTED',
+  /** `jto_docx_import` was given neither `path` nor `base64`. */
+  IMPORT_SOURCE_MISSING: 'E_IMPORT_SOURCE_MISSING',
+  /** `jto_docx_import` was given both `path` and `base64`. */
+  IMPORT_SOURCE_AMBIGUOUS: 'E_IMPORT_SOURCE_AMBIGUOUS',
+  /** The file to import cannot be read, or `base64` does not decode. */
+  IMPORT_UNREADABLE: 'E_IMPORT_UNREADABLE',
+  /** The file to import does not end in `.docx`. */
+  IMPORT_EXTENSION: 'E_IMPORT_EXTENSION',
+  /** `themeName` is not a name a theme file can carry. */
+  IMPORT_THEME_NAME: 'E_IMPORT_THEME_NAME',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

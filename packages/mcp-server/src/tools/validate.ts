@@ -27,7 +27,11 @@ import {
 import { assetDiagnostics } from '../lib/assets.js';
 import type { ToolDeps } from '../lib/deps.js';
 import { resolveDocumentSource, sourceSummary } from '../lib/doc-source.js';
-import { documentThemeDiagnostics } from '../lib/render-options.js';
+import {
+  documentThemeDiagnostics,
+  resolveThemePathOption,
+  themeFileLoads,
+} from '../lib/render-options.js';
 import { scaffoldMarkerOccurrences } from '../lib/scaffold-markers.js';
 import {
   countDiagnostics,
@@ -84,6 +88,7 @@ const DEFAULT_MAX_DIAGNOSTICS = 100;
 interface ValidateArgs extends DocumentSourceInput {
   format: FormatName;
   renderer?: string;
+  themePath?: string;
   baseDir?: string;
   maxDiagnostics?: number;
   quality?: QualityOptionsInput;
@@ -114,6 +119,11 @@ export function register(server: McpServer, deps: ToolDeps): void {
             ...renderOptionProperties.renderer,
             description:
               "Renderer profile to validate against. Overrides the document's own `renderer` for this check only; omit to validate the document exactly as written.",
+          },
+          themePath: {
+            ...renderOptionProperties.themePath,
+            description:
+              'Path to the data-only JSON theme file you will generate with, resolved against `baseDir` (or the server working directory). The document is then judged on that theme, as jto_generate renders it, and a `props.theme` the file supplies is not reported as unknown — pass the `themePath` jto_docx_import returned.',
           },
           baseDir: {
             ...renderOptionProperties.baseDir,
@@ -216,6 +226,15 @@ export function register(server: McpServer, deps: ToolDeps): void {
           const rendererError = await checkRenderer(adapter, args.renderer);
           if (rendererError) return { ...rendererError, format: args.format };
 
+          const themePath = resolveThemePathOption(
+            args.themePath,
+            args.baseDir
+          );
+          if (!themePath.ok) return { ...themePath, format: args.format };
+          const themeOption = {
+            ...(themePath.path !== undefined && { themePath: themePath.path }),
+          };
+
           const resolved = await resolveDocumentSource(args, deps.workspaces());
           if (!resolved.ok) return { ...resolved, format: args.format };
 
@@ -239,6 +258,7 @@ export function register(server: McpServer, deps: ToolDeps): void {
               analysis = await adapter.analyzeQuality(resolved.document, {
                 renderer: args.renderer,
                 quality: args.quality,
+                ...themeOption,
               });
             } catch (error) {
               // Two defects at once — a malformed document AND an unusable
@@ -271,8 +291,16 @@ export function register(server: McpServer, deps: ToolDeps): void {
           // matched nothing validated clean and fell back at render, and a
           // file that was not there validated clean and failed the render as
           // `E_INTERNAL`. Each is asked the way generation will ask it.
+          // A theme file replaces the document's theme at render, so a name
+          // only that file supplies is not a name that matched nothing. A file
+          // that does not load replaces nothing, and the finding stands.
+          const themeSupplied =
+            themePath.path !== undefined &&
+            (await themeFileLoads(themePath.path));
           const references = [
-            ...(await documentThemeDiagnostics(adapter, resolved.document)),
+            ...(themeSupplied
+              ? []
+              : await documentThemeDiagnostics(adapter, resolved.document)),
             ...(await assetDiagnostics(args.format, resolved.document, {
               ...(args.baseDir !== undefined && { baseDir: args.baseDir }),
             })),
@@ -295,7 +323,7 @@ export function register(server: McpServer, deps: ToolDeps): void {
             try {
               const prepared = await adapter.prepareDocument(
                 withRenderer(resolved.document, args.renderer),
-                { renderer: args.renderer }
+                { renderer: args.renderer, ...themeOption }
               );
               const blocks = prepared.metadata?.blocks as
                 | CompiledBlocks

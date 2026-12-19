@@ -430,6 +430,23 @@ export function register(server: McpServer, deps: ToolDeps): void {
               required: ['root', 'ephemeral', 'maxInlineArtifactBytes'],
               additionalProperties: false,
             },
+            import: {
+              type: 'object',
+              description: 'What jto_docx_import accepts.',
+              properties: {
+                maxFileBytes: {
+                  type: 'integer',
+                  description: 'Largest .docx read from `path`.',
+                },
+                maxBase64Bytes: {
+                  type: 'integer',
+                  description:
+                    'Largest .docx accepted as `base64`, in decoded bytes.',
+                },
+              },
+              required: ['maxFileBytes', 'maxBase64Bytes'],
+              additionalProperties: false,
+            },
             previewDependencies: {
               type: 'object',
               description:
@@ -625,6 +642,13 @@ export function register(server: McpServer, deps: ToolDeps): void {
                 root: deps.outputRoot.path,
                 ephemeral: deps.outputRoot.ephemeral,
                 maxInlineArtifactBytes: deps.maxInlineArtifactBytes,
+              },
+              import: {
+                maxFileBytes: deps.maxImportBytes,
+                maxBase64Bytes: Math.min(
+                  deps.maxInlineArtifactBytes,
+                  deps.maxImportBytes
+                ),
               },
               ...(previewDependencies && { previewDependencies }),
             },
