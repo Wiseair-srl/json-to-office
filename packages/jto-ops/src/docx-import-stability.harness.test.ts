@@ -42,27 +42,33 @@ describe.skipIf(!available)('generate, save in LibreOffice, read back', () => {
       saved.push(...(await resaveDocx(originals.slice(at, at + 25))));
     }
 
+    const failed: string[] = [];
     const unstable: string[] = [];
     const stale: string[] = [];
     for (const [index, corpusCase] of CORPUS.entries()) {
       const bytes = saved[index];
+      // A run that did not get as far as a comparison is a failure, listed or
+      // not: the gap list only excuses comparisons that found noise.
+      if (!bytes) {
+        failed.push(`${corpusCase.name}: LibreOffice did not save it`);
+        continue;
+      }
       let noise: string | undefined;
-      if (!bytes) noise = 'LibreOffice did not save it';
-      else {
-        try {
-          const result = await proposeCorrections(corpusCase.document, bytes);
-          const found = result.patches.length + result.unapplied.length;
-          if (found > 0) {
-            noise = `${result.patches.length} patches, ${result.unapplied.length} unapplied`;
-          }
-        } catch (error) {
-          noise = (error as Error).message;
+      try {
+        const result = await proposeCorrections(corpusCase.document, bytes);
+        const found = result.patches.length + result.unapplied.length;
+        if (found > 0) {
+          noise = `${result.patches.length} patches, ${result.unapplied.length} unapplied`;
         }
+      } catch (error) {
+        failed.push(`${corpusCase.name}: ${(error as Error).message}`);
+        continue;
       }
       const listed = corpusCase.name in DOCX_IMPORT_UNSTABLE;
       if (noise && !listed) unstable.push(`${corpusCase.name}: ${noise}`);
       if (!noise && listed) stale.push(corpusCase.name);
     }
+    expect(failed).toEqual([]);
     expect(unstable).toEqual([]);
     // Stable now: take these out of the gap list.
     expect(stale).toEqual([]);

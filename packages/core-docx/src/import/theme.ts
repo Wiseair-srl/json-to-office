@@ -440,8 +440,13 @@ export function deriveTheme(
   for (const style of ir.styles.character) {
     if (!usedCharacter.has(style.id)) continue;
     if (GENERATED_CHARACTER_STYLES.test(style.name)) continue;
-    const key =
+    // Sanitising can merge two ids (`A.B` and `AB`): each keeps a key of its own.
+    const base =
       style.id.replace(/[\s.={}]/g, '') || `style${characterNames.size + 1}`;
+    let key = base;
+    for (let n = 2; Object.hasOwn(characterStyles, key); n += 1) {
+      key = `${base}${n}`;
+    }
     characterNames.set(style.id, key);
     characterStyles[key] = {
       ...(style.name !== key ? { name: style.name } : {}),

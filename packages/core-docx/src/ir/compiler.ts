@@ -3738,6 +3738,8 @@ function compileRevision(
           base,
           ...(words ? { noProofWords: words } : {}),
           resolvePlaceholder: placeholderResolver(ctx),
+          // Bracketed text in a revision segment stays literal: no spans.
+          spanScan: 'off',
         })
       );
       continue;

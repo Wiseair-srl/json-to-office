@@ -58,6 +58,7 @@ import { readChart } from './chart';
 import { ommlToLatex } from './omml';
 import {
   DEFAULT_IMPORT_LIMITS,
+  DocxImportError,
   DocxPackage,
   type DocxImportLimits,
 } from './package';
@@ -146,11 +147,28 @@ class Parser {
   private styleNames = new Map<string, string>();
   private numberingRefs = new Set<string>();
   private tableStyles = new Map<string, ImportedTableStyle>();
+  /** Each paragraph style's `w:basedOn`, for numbering inherited from a style. */
+  private styleBasedOn = new Map<string, string>();
+  /** `w:numPr` stated on a paragraph style; `level` only when `w:ilvl` is. */
+  private styleNumbering = new Map<string, { numId: number; level?: number }>();
+  /** Per `numId`, the level each paragraph style is bound to by `w:pStyle`. */
+  private numberingStyleLevels = new Map<number, Map<string, number>>();
   defaultParagraphStyleId: string | undefined;
   /** The part being read, for relationship lookups. */
   private part = '';
   /** A rough position, for findings. */
   private where = '';
+  /** Header and footer parts parsed once, with their element count. */
+  private readonly chromeParts = new Map<
+    string,
+    { root: XmlElement; elements: number } | undefined
+  >();
+  /**
+   * Header and footer elements expanded into IR so far, across every section
+   * that references a part: bounded apart from the package's byte limits,
+   * since one small part may be referenced by any number of sections.
+   */
+  private chromeElements = 0;
 
   constructor(private readonly pkg: DocxPackage) {}
 
@@ -349,6 +367,17 @@ class Parser {
 
       if (type === 'paragraph') {
         const read = readParagraphProperties(child(style, 'w:pPr'));
+        if (basedOn) this.styleBasedOn.set(id, basedOn);
+        if (read.numbering) {
+          const ilvl = int(
+            descend(style, 'w:pPr', 'w:numPr', 'w:ilvl'),
+            'w:val'
+          );
+          this.styleNumbering.set(id, {
+            numId: read.numbering.numId,
+            ...(ilvl !== undefined ? { level: read.numbering.level } : {}),
+          });
+        }
         const next = val(child(style, 'w:next'));
         const { outlineLevel, ...formatting } = read.formatting ?? {};
         paragraph.push({
@@ -392,6 +421,35 @@ class Parser {
     };
   }
 
+  /**
+   * The numbering a paragraph style applies, through its `w:basedOn` chain:
+   * the nearest style stating `w:numPr` decides, and `numId` 0 there means
+   * none. The level is the style's `w:ilvl`, else the level the definition
+   * binds to the style by `w:pStyle`, else 0.
+   */
+  private styleNumberingOf(
+    styleId: string | undefined
+  ): { numId: number; level: number } | undefined {
+    const seen = new Set<string>();
+    for (let id = styleId; id !== undefined && !seen.has(id); ) {
+      seen.add(id);
+      const stated = this.styleNumbering.get(id);
+      if (!stated) {
+        id = this.styleBasedOn.get(id);
+        continue;
+      }
+      if (stated.numId === 0) return undefined;
+      const bound = this.numberingStyleLevels.get(stated.numId);
+      const level =
+        stated.level ??
+        (styleId !== undefined ? bound?.get(styleId) : undefined) ??
+        bound?.get(id) ??
+        0;
+      return { numId: stated.numId, level };
+    }
+    return undefined;
+  }
+
   private readNumbering(path: string | undefined): DocxIrNumbering[] {
     const root = path ? this.pkg.xml(path) : undefined;
     if (!root) return [];
@@ -426,6 +484,13 @@ class Parser {
           this.fonts
         ).formatting;
         const styleId = val(child(source, 'w:pStyle'));
+        if (styleId) {
+          const bound =
+            this.numberingStyleLevels.get(Number(numId)) ??
+            new Map<string, number>();
+          if (!bound.has(styleId)) bound.set(styleId, level);
+          this.numberingStyleLevels.set(Number(numId), bound);
+        }
         levels.push({
           level,
           format: val(child(source, 'w:numFmt')) ?? 'decimal',
@@ -700,8 +765,9 @@ class Parser {
         if (type !== 'default' && type !== 'first' && type !== 'even') continue;
         const rel = this.pkg.rel(this.part, reference.attrs['r:id']);
         if (!rel || rel.external) continue;
-        const root = this.pkg.xml(rel.target);
-        if (!root) continue;
+        const part = this.chromePart(rel.target);
+        if (!part) continue;
+        const { root } = part;
         const id = `${kind}:s${index}:${type}`;
         const children = this.inPart(rel.target, () => this.readBlocks(root));
         assignIds(children, id, `${kind}s[${index}].${type}.children`);
@@ -716,6 +782,31 @@ class Parser {
       ...(headers ? { headers } : {}),
       ...(footers ? { footers } : {}),
     };
+  }
+
+  /**
+   * A header or footer part, parsed once however many sections reference it,
+   * and charged against the expansion budget each time it is expanded.
+   */
+  private chromePart(
+    path: string
+  ): { root: XmlElement; elements: number } | undefined {
+    let part = this.chromeParts.get(path);
+    if (!this.chromeParts.has(path)) {
+      const root = this.pkg.xml(path);
+      part = root ? { root, elements: countElements(root) } : undefined;
+      this.chromeParts.set(path, part);
+    }
+    if (!part) return undefined;
+    this.chromeElements += part.elements;
+    const budget = this.pkg.limits.xml.maxElements;
+    if (this.chromeElements > budget) {
+      throw new DocxImportError(
+        'E_IMPORT_TOO_LARGE',
+        `Headers and footers expand to more than ${budget} elements across the document's sections.`
+      );
+    }
+    return part;
   }
 
   /* ---------------------------------------------------------------- *
@@ -959,7 +1050,11 @@ class Parser {
       read.styleId && this.styleIds.has(read.styleId)
         ? read.styleId
         : undefined;
-    const reference = read.numbering ? `num${read.numbering.numId}` : undefined;
+    // Direct `w:numPr` wins, `numId` 0 included; without it, the style's.
+    const numbering =
+      read.numbering ??
+      this.styleNumberingOf(styleId ?? this.defaultParagraphStyleId);
+    const reference = numbering ? `num${numbering.numId}` : undefined;
     const mark = read.markProperties;
     const inserted = child(mark, 'w:ins');
     const deleted = child(mark, 'w:del');
@@ -972,11 +1067,13 @@ class Parser {
       children: state.out,
       ...(styleId ? { styleId } : {}),
       ...(read.formatting ? { formatting: read.formatting } : {}),
-      ...(read.numbering
-        ? read.numbering.numId === 0
-          ? { numbering: { none: true as const } }
+      ...(numbering
+        ? numbering.numId === 0
+          ? read.numbering
+            ? { numbering: { none: true as const } }
+            : {}
           : reference && this.numberingRefs.has(reference)
-            ? { numbering: { reference, level: read.numbering.level } }
+            ? { numbering: { reference, level: numbering.level } }
             : {}
         : {}),
       ...(revision
@@ -1827,8 +1924,26 @@ class Parser {
     const alignment = val(child(tblPr, 'w:jc'));
     const position = child(tblPr, 'w:tblpPr');
 
+    // Rows may sit inside a row-level content control or custom XML wrapper;
+    // the wrapper is dropped, as it is around blocks, and the rows kept.
+    const rowElements: XmlElement[] = [];
+    const collectRows = (parent: XmlElement): void => {
+      for (const node of elements(parent)) {
+        if (node.name === 'w:tr') rowElements.push(node);
+        else if (node.name === 'w:sdt') {
+          this.note('content-control');
+          const content = child(node, 'w:sdtContent');
+          if (content) collectRows(content);
+        } else if (node.name === 'w:customXml') {
+          this.note('smart-tag');
+          collectRows(node);
+        }
+      }
+    };
+    collectRows(element);
+
     const rows: DocxIrTableRow[] = [];
-    for (const tr of elements(element, 'w:tr')) {
+    for (const tr of rowElements) {
       const trPr = child(tr, 'w:trPr');
       const height = child(trPr, 'w:trHeight');
       const heightValue = int(height, 'w:val');
@@ -2013,6 +2128,20 @@ function assignIds(blocks: DocxIrBlock[], id: string, path: string): void {
       });
     });
   });
+}
+
+/** Elements in a tree, the root included. */
+function countElements(root: XmlElement): number {
+  let count = 0;
+  const stack: XmlElement[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    count += 1;
+    for (const item of node.children) {
+      if (typeof item !== 'string') stack.push(item);
+    }
+  }
+  return count;
 }
 
 /**

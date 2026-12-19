@@ -98,7 +98,12 @@ export interface CorrectionsResult {
 export interface ProposeCorrectionsOptions
   extends Pick<
       IrDocxGenerationOptions,
-      'customThemes' | 'baseDir' | 'fonts' | 'services' | 'renderer'
+      | 'customThemes'
+      | 'baseDir'
+      | 'fonts'
+      | 'services'
+      | 'renderer'
+      | 'generatedAt'
     >,
     ParseDocxOptions {}
 
@@ -107,13 +112,42 @@ export interface ProposeCorrectionsOptions
  * ------------------------------------------------------------------ */
 
 /**
+ * Two sequences too different to compare within the memory and time a
+ * comparison is allowed. Raised rather than letting a large, unrelated input
+ * exhaust the process.
+ */
+export class ComparisonTooLargeError extends Error {
+  constructor(n: number, m: number) {
+    super(
+      `The comparison is too large: ${n} and ${m} entries differ too much to be matched within the allowed memory and time.`
+    );
+    this.name = 'ComparisonTooLargeError';
+  }
+}
+
+export interface MatchLimits {
+  /** Frontier cells kept for the backtrack, over all rounds. */
+  cells: number;
+  /** Diagonal steps and frontier probes, over all rounds. */
+  steps: number;
+}
+
+/** About 16 MB of frontier and well under a second of work. */
+const MATCH_LIMITS: MatchLimits = { cells: 1 << 22, steps: 50_000_000 };
+
+/**
  * The longest common subsequence of two key lists, as index pairs.
  * Myers' O(ND) algorithm: near-linear when the lists are mostly alike, which
  * a corrected document and its baseline are.
+ *
+ * Only the part of each round's frontier a backtrack can read is kept, so
+ * memory grows with the square of the number of differences, not with the
+ * length of the lists; past `limits` it throws `ComparisonTooLargeError`.
  */
 export function matchSequences(
   a: readonly string[],
-  b: readonly string[]
+  b: readonly string[],
+  limits: MatchLimits = MATCH_LIMITS
 ): Array<[number, number]> {
   const n = a.length;
   const m = b.length;
@@ -121,26 +155,34 @@ export function matchSequences(
   if (max === 0) return [];
   const offset = max;
   const v = new Int32Array(2 * max + 2);
+  // trace[d] holds v for k in [-d, d], before round d, at index d + k.
   const trace: Int32Array[] = [];
+  let cells = 0;
+  let steps = 0;
   let found = -1;
   for (let d = 0; d <= max && found < 0; d += 1) {
-    trace.push(v.slice());
+    cells += 2 * d + 1;
+    if (cells > limits.cells) throw new ComparisonTooLargeError(n, m);
+    trace.push(v.slice(offset - d, offset + d + 1));
     for (let k = -d; k <= d; k += 2) {
       let x =
         k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
           ? v[offset + k + 1]
           : v[offset + k - 1] + 1;
       let y = x - k;
+      const start = x;
       while (x < n && y < m && a[x] === b[y]) {
         x += 1;
         y += 1;
       }
+      steps += 1 + x - start;
       v[offset + k] = x;
       if (x >= n && y >= m) {
         found = d;
         break;
       }
     }
+    if (steps > limits.steps) throw new ComparisonTooLargeError(n, m);
   }
   const pairs: Array<[number, number]> = [];
   let x = n;
@@ -149,10 +191,9 @@ export function matchSequences(
     const previous = trace[d];
     const k = x - y;
     const down =
-      k === -d ||
-      (k !== d && previous[offset + k - 1] < previous[offset + k + 1]);
+      k === -d || (k !== d && previous[d + k - 1] < previous[d + k + 1]);
     const previousK = down ? k + 1 : k - 1;
-    const previousX = previous[offset + previousK];
+    const previousX = previous[d + previousK];
     const previousY = previousX - previousK;
     while (x > previousX && y > previousY) {
       x -= 1;
@@ -170,6 +211,46 @@ export function matchSequences(
   return pairs.reverse();
 }
 
+/**
+ * A common subsequence that is cheap to find: the shared head and tail. Not
+ * the longest, but always a valid one, for when the longest is too costly.
+ */
+function matchEnds(
+  a: readonly string[],
+  b: readonly string[]
+): Array<[number, number]> {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  ) {
+    tail += 1;
+  }
+  const pairs: Array<[number, number]> = [];
+  for (let at = 0; at < head; at += 1) pairs.push([at, at]);
+  for (let at = tail; at > 0; at -= 1) {
+    pairs.push([a.length - at, b.length - at]);
+  }
+  return pairs;
+}
+
+/** The longest common subsequence, or the shared ends when that is too costly. */
+function matchWithin(
+  a: readonly string[],
+  b: readonly string[],
+  limits: MatchLimits = MATCH_LIMITS
+): Array<[number, number]> {
+  try {
+    return matchSequences(a, b, limits);
+  } catch (error) {
+    if (error instanceof ComparisonTooLargeError) return matchEnds(a, b);
+    throw error;
+  }
+}
+
 const tokenize = (text: string): string[] =>
   text.split(/(\s+)/).filter((token) => token.length > 0);
 
@@ -177,7 +258,9 @@ const tokenize = (text: string): string[] =>
 export function diffWords(before: string, after: string): TextChange[] {
   const a = tokenize(before);
   const b = tokenize(after);
-  const pairs = matchSequences(a, b);
+  // A word diff is shown, not relied on: past the limits it settles for the
+  // shared head and tail, one rewritten stretch in between.
+  const pairs = matchWithin(a, b);
   // Runs of changed and unchanged tokens, a deletion before its insertion.
   const runs: Array<{ equal?: string; deleted?: string; inserted?: string }> =
     [];
@@ -225,13 +308,22 @@ export function diffWords(before: string, after: string): TextChange[] {
   return changes;
 }
 
+/**
+ * One similarity score is a hint for pairing blocks, computed for many pairs:
+ * each gets a small budget and settles for the shared ends past it.
+ */
+const SIMILARITY_LIMITS: MatchLimits = { cells: 1 << 14, steps: 20_000 };
+
+/** The most block pairs one unequal gap may score against each other. */
+const MAX_GAP_PAIRS = 10_000;
+
 /** How alike two texts are, 0 to 1, by the words they share. */
 function similarity(a: string, b: string): number {
   const left = tokenize(a).filter((token) => token.trim());
   const right = tokenize(b).filter((token) => token.trim());
   if (left.length === 0 && right.length === 0) return 1;
   if (left.length === 0 || right.length === 0) return 0;
-  const shared = matchSequences(left, right).length;
+  const shared = matchWithin(left, right, SIMILARITY_LIMITS).length;
   return (2 * shared) / (left.length + right.length);
 }
 
@@ -385,6 +477,8 @@ interface Block {
   /** Pointer of the node in the imported document. */
   pointer: string;
   textPointer: string;
+  /** The ids of the paragraphs the block was read from. */
+  irIds: readonly string[];
   node?: ImportedNode;
   /** The source string this block was generated from, if it has one. */
   source?: { nodePath: string; textPath: string; component: string };
@@ -415,6 +509,7 @@ function blocksOf(
       key: normalize(key),
       pointer: origin.pointer,
       textPointer: origin.textPointer,
+      irIds: origin.irIds,
       node: getPointer(imported.document, origin.pointer) as ImportedNode,
       ...(revision
         ? {
@@ -444,9 +539,10 @@ function attachSources(
   origins: Map<string, BlockTextOrigin>,
   source: unknown
 ): void {
-  const compiledParagraphs = paragraphsOf(compiled).filter((p) =>
-    origins.has(p.id)
-  );
+  // Every compiled paragraph takes part, generated ones too: left out, a
+  // generated paragraph that reads like an authored one later on would take
+  // that one's place in the match, and its source.
+  const compiledParagraphs = paragraphsOf(compiled);
   const parsedParagraphs = paragraphsOf(parsed);
   const pairs = matchSequences(
     compiledParagraphs.map((p) => normalize(plainText(p.children))),
@@ -454,10 +550,8 @@ function attachSources(
   );
   const sourceById = new Map<string, BlockTextOrigin>();
   for (const [i, j] of pairs) {
-    sourceById.set(
-      parsedParagraphs[j].id,
-      origins.get(compiledParagraphs[i].id)!
-    );
+    const origin = origins.get(compiledParagraphs[i].id);
+    if (origin) sourceById.set(parsedParagraphs[j].id, origin);
   }
   baseline.origins.forEach((origin) => {
     const block = blocks.find(
@@ -489,25 +583,92 @@ function attachSources(
 interface Aligned {
   a?: Block;
   b?: Block;
+  /**
+   * The block is matched to nothing next to a repeated text whose identity
+   * neither order nor kind settles, so whether it was removed or added, or
+   * rewritten in place, is a guess.
+   */
+  ambiguous?: boolean;
+}
+
+/** The widest stretch scanned for another copy of an anchor's text. */
+const SETTLE_WINDOW = 256;
+
+/**
+ * Settle anchors on repeated text.
+ *
+ * Several blocks can read the same; the longest common subsequence pairs
+ * one copy with another arbitrarily. Between its neighbouring anchors each
+ * anchor moves to the pair of copies that leaves the gaps around it most
+ * even, and of the same kind of block: rewriting the first of `Alpha`,
+ * `Beta` into `Beta` is an edit in place, not a removal and an insertion.
+ * An anchor that order and kind cannot settle is marked.
+ */
+function settle(
+  pairs: Array<[number, number]>,
+  a: Block[],
+  b: Block[]
+): Array<{ i: number; j: number; ambiguous: boolean }> {
+  const out: Array<{ i: number; j: number; ambiguous: boolean }> = [];
+  pairs.forEach(([i, j], at) => {
+    const [pi, pj] = at > 0 ? [out[at - 1].i, out[at - 1].j] : [-1, -1];
+    const [ni, nj] = pairs[at + 1] ?? [a.length, b.length];
+    if (ni - pi > SETTLE_WINDOW || nj - pj > SETTLE_WINDOW) {
+      out.push({ i, j, ambiguous: false });
+      return;
+    }
+    const key = a[i].key;
+    const is: number[] = [];
+    const js: number[] = [];
+    for (let x = pi + 1; x < ni; x += 1) if (a[x].key === key) is.push(x);
+    for (let y = pj + 1; y < nj; y += 1) if (b[y].key === key) js.push(y);
+    const score = (x: number, y: number): number =>
+      Math.abs(x - pi - (y - pj)) +
+      Math.abs(ni - x - (nj - y)) +
+      (a[x].node?.name === b[y].node?.name ? 0 : 0.5);
+    let best = { i, j, score: score(i, j) };
+    let ties = 0;
+    for (const x of is) {
+      for (const y of js) {
+        const value = score(x, y);
+        if (value < best.score) {
+          best = { i: x, j: y, score: value };
+          ties = 0;
+        } else if (value === best.score && (x !== best.i || y !== best.j)) {
+          ties += 1;
+        }
+      }
+    }
+    out.push({ i: best.i, j: best.j, ambiguous: best.score > 0 && ties > 0 });
+  });
+  return out;
 }
 
 /** Line the two block lists up: equal text first, then the nearest text. */
 function align(a: Block[], b: Block[]): Aligned[] {
-  const anchors = matchSequences(
-    a.map((block) => block.key),
-    b.map((block) => block.key)
+  const anchors = settle(
+    matchSequences(
+      a.map((block) => block.key),
+      b.map((block) => block.key)
+    ),
+    a,
+    b
   );
   const out: Aligned[] = [];
   let x = 0;
   let y = 0;
-  const gap = (endA: number, endB: number): void => {
+  const gap = (endA: number, endB: number, ambiguous: boolean): void => {
     const left = a.slice(x, endA);
     const right = b.slice(y, endB);
+    const lone = ambiguous ? { ambiguous: true } : {};
     // The same number of blocks on both sides is a run of blocks edited in
     // place: they pair by position, however little text survived the edit.
     if (left.length === right.length) {
       left.forEach((block, at) => out.push({ a: block, b: right[at] }));
       return;
+    }
+    if (left.length * right.length > MAX_GAP_PAIRS) {
+      throw new ComparisonTooLargeError(left.length, right.length);
     }
     // Otherwise pair in order, each with the most similar candidate that
     // does not cross an earlier pair.
@@ -523,27 +684,92 @@ function align(a: Block[], b: Block[]): Aligned[] {
         }
       }
       if (best === -1) {
-        out.push({ a: block });
+        out.push({ a: block, ...lone });
         continue;
       }
-      for (let at = from; at < best; at += 1) out.push({ b: right[at] });
+      for (let at = from; at < best; at += 1) {
+        out.push({ b: right[at], ...lone });
+      }
       out.push({ a: block, b: right[best] });
       from = best + 1;
     }
-    for (let at = from; at < right.length; at += 1) out.push({ b: right[at] });
+    for (let at = from; at < right.length; at += 1) {
+      out.push({ b: right[at], ...lone });
+    }
   };
-  for (const [i, j] of anchors) {
-    gap(i, j);
+  anchors.forEach(({ i, j, ambiguous }, at) => {
+    gap(i, j, ambiguous || (at > 0 && anchors[at - 1].ambiguous));
     out.push({ a: a[i], b: b[j] });
     x = i + 1;
     y = j + 1;
-  }
-  gap(a.length, b.length);
+  });
+  gap(
+    a.length,
+    b.length,
+    anchors.length > 0 && anchors[anchors.length - 1].ambiguous
+  );
   return out;
+}
+
+/** The section of an imported document a pointer is in. */
+function sectionOf(pointer: string): number | undefined {
+  const match = /^\/children\/(\d+)\//.exec(pointer);
+  return match ? Number(match[1]) : undefined;
 }
 
 const GENERATED =
   'This text is generated (a table of contents entry, a caption, a number, a field or the output of a custom component), so no prop of the source holds it.';
+
+const IMAGE =
+  'An image was replaced, added or removed. Images are not traced back to the source, so the change has to be made there by hand.';
+
+interface ImageUse {
+  /** What the image is matched by: its content hash. */
+  key: string;
+  label: string;
+  paragraphId: string;
+}
+
+/**
+ * Every picture of an IR in document order, with what it shows. A picture
+ * in a tracked deletion is left out: the edited file reads without it.
+ */
+function imagesOf(ir: DocxIR): ImageUse[] {
+  const hashes = new Map(ir.resources.map((r) => [r.id, r.sha256]));
+  const out: ImageUse[] = [];
+  const add = (
+    resourceId: string,
+    altText: string | undefined,
+    paragraphId: string
+  ): void => {
+    const key = hashes.get(resourceId) ?? resourceId;
+    out.push({
+      key,
+      label: `[image${altText ? `: ${altText}` : ''} ${key.slice(0, 12)}]`,
+      paragraphId,
+    });
+  };
+  const visit = (nodes: readonly DocxIrInline[], paragraphId: string): void => {
+    for (const node of nodes) {
+      if (node.kind === 'image')
+        add(node.resourceId, node.altText, paragraphId);
+      else if (node.kind === 'drawingGroup') {
+        for (const child of node.children) {
+          if (child.kind === 'picture') {
+            add(child.resourceId, child.altText, paragraphId);
+          }
+        }
+      } else if (node.kind === 'hyperlink') visit(node.children, paragraphId);
+      else if (node.kind === 'revision' && node.type !== 'delete') {
+        visit(node.children, paragraphId);
+      }
+    }
+  };
+  for (const paragraph of paragraphsOf(ir)) {
+    visit(paragraph.children, paragraph.id);
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------ *
  * Entry points
@@ -643,8 +869,27 @@ export async function proposeCorrections(
     return undefined;
   };
 
-  aligned.forEach(({ a, b }, index) => {
+  /**
+   * The nearest baseline block with a source in one section of the edited
+   * file, before or after a position; nothing once the walk leaves it.
+   */
+  const anchorIn = (
+    index: number,
+    step: -1 | 1,
+    section: number
+  ): Block | undefined => {
+    for (let at = index + step; at >= 0 && at < aligned.length; at += step) {
+      const { a, b } = aligned[at];
+      if (!b) continue;
+      if (sectionOf(b.pointer) !== section) return undefined;
+      if (a?.source) return a;
+    }
+    return undefined;
+  };
+
+  aligned.forEach(({ a, b, ambiguous }, index) => {
     const who = b?.revision ?? {};
+    const certainty = ambiguous ? 'review' : 'exact';
     if (a && b) {
       if (a.text === b.text) return;
       const changes = diffWords(a.text, b.text);
@@ -692,7 +937,7 @@ export async function proposeCorrections(
           path: nodePath,
           component,
           before: authored,
-          confidence: 'exact',
+          confidence: certainty,
         });
       } else if (component === 'list' && item) {
         patches.push({
@@ -700,7 +945,7 @@ export async function proposeCorrections(
           path: `${nodePath}/props/items/${item[1]}`,
           component,
           before: authored,
-          confidence: 'exact',
+          confidence: certainty,
         });
       } else {
         // A table cell cannot be removed on its own; it can be emptied.
@@ -718,10 +963,14 @@ export async function proposeCorrections(
     }
 
     if (!b || !b.text.trim()) return;
-    // New in the edited file: place it after the nearest known neighbour.
-    const previous = anchor(index, -1);
-    const next = anchor(index, 1);
-    const neighbour = previous ?? next;
+    // New in the edited file: place it after the nearest known neighbour in
+    // its own section, or before the next one at the start of a section.
+    const section = sectionOf(b.pointer);
+    const previous =
+      section === undefined ? undefined : anchorIn(index, -1, section);
+    const next =
+      section === undefined ? undefined : anchorIn(index, 1, section);
+    const neighbour = previous ?? next ?? anchor(index, -1) ?? anchor(index, 1);
     const inList = /\/props\/items\/\d+/.test(b.textPointer);
     const flowNode = b.node?.name === 'paragraph' || b.node?.name === 'heading';
     const place = (
@@ -752,7 +1001,9 @@ export async function proposeCorrections(
         kind: 'inserted',
         after: b.text,
         reason:
-          'New text with no place in the source: it was added inside a table, a text box or generated content.',
+          section === undefined
+            ? 'New text in a part of the file that is not a section, so no place in the source can be told for it.'
+            : 'New text with no place in the source: it was added inside a table, a text box or generated content, or in a section with no text from the source.',
         ...(neighbour ? { near: neighbour.source!.nodePath } : {}),
       });
       return;
@@ -773,7 +1024,7 @@ export async function proposeCorrections(
                 : {}),
             },
           },
-      confidence: 'exact',
+      confidence: certainty,
       ...who,
     });
   });
@@ -806,6 +1057,60 @@ export async function proposeCorrections(
       ...(before ? { before } : {}),
       ...(after ? { after } : {}),
       reason: GENERATED,
+    });
+  }
+
+  // Pictures: no prop of the source is traced to an image, so a picture that
+  // was replaced, added or removed is reported for a person to carry over.
+  const paragraphIndex = (
+    side: 'a' | 'b',
+    ir: DocxIR
+  ): ((paragraphId: string) => string | undefined) => {
+    const order = paragraphsOf(ir).map((p) => p.id);
+    const at = new Map<string, number>();
+    aligned.forEach((entry, index) => {
+      for (const id of entry[side]?.irIds ?? []) at.set(id, index);
+    });
+    return (paragraphId) => {
+      // The paragraph itself, or the nearest one before it with text.
+      for (let p = order.indexOf(paragraphId); p >= 0; p -= 1) {
+        const index = at.get(order[p]);
+        if (index === undefined) continue;
+        return (aligned[index].a?.source ?? anchor(index, -1)?.source)
+          ?.nodePath;
+      }
+      return undefined;
+    };
+  };
+  const imagesA = imagesOf(parsedA.ir);
+  const imagesB = imagesOf(parsedB.ir);
+  const nearA = paragraphIndex('a', parsedA.ir);
+  const nearB = paragraphIndex('b', parsedB.ir);
+  const keptImagesA = new Set<number>();
+  const keptImagesB = new Set<number>();
+  for (const [i, j] of matchSequences(
+    imagesA.map((image) => image.key),
+    imagesB.map((image) => image.key)
+  )) {
+    keptImagesA.add(i);
+    keptImagesB.add(j);
+  }
+  const goneImages = imagesA.filter((_, index) => !keptImagesA.has(index));
+  const newImages = imagesB.filter((_, index) => !keptImagesB.has(index));
+  for (
+    let at = 0;
+    at < Math.max(goneImages.length, newImages.length);
+    at += 1
+  ) {
+    const before = goneImages[at];
+    const after = newImages[at];
+    const near = after ? nearB(after.paragraphId) : nearA(before.paragraphId);
+    unapplied.push({
+      kind: before && after ? 'changed' : after ? 'inserted' : 'deleted',
+      ...(before ? { before: before.label } : {}),
+      ...(after ? { after: after.label } : {}),
+      reason: IMAGE,
+      ...(near ? { near } : {}),
     });
   }
 

@@ -81,11 +81,22 @@ export async function importDocxWithCoverage(
       `The imported document could not be generated again: ${(error as Error).message}`
     );
   }
-  const comparison = await compareDocx(
-    bytes,
-    regenerated,
-    typeof visual === 'object' ? visual : {}
-  );
+  let comparison: Awaited<ReturnType<typeof compareDocx>>;
+  try {
+    comparison = await compareDocx(
+      bytes,
+      regenerated,
+      typeof visual === 'object' ? visual : {}
+    );
+  } catch (error) {
+    // The import itself succeeded; only the measurement did not.
+    return {
+      ...unavailable(
+        `The visual comparison failed: ${(error as Error).message}`
+      ),
+      regenerated,
+    };
+  }
   return {
     ...imported,
     regenerated,

@@ -108,6 +108,19 @@ function resolveTarget(partPath: string, target: string): string {
   return normalizePath(`${base}/${target}`);
 }
 
+/** Bytes of an XML part as text, by byte-order mark; UTF-8 by default. */
+export function decodeXmlText(data: Uint8Array): string {
+  if (data.byteLength >= 2) {
+    if (data[0] === 0xff && data[1] === 0xfe) {
+      return new TextDecoder('utf-16le').decode(data.subarray(2));
+    }
+    if (data[0] === 0xfe && data[1] === 0xff) {
+      return new TextDecoder('utf-16be').decode(data.subarray(2));
+    }
+  }
+  return Buffer.from(data).toString('utf8');
+}
+
 export class DocxPackage {
   private readonly entries = new Map<string, AdmZip.IZipEntry>();
   private readonly cache = new Map<string, Uint8Array>();
@@ -146,13 +159,25 @@ export class DocxPackage {
         `The file is not a readable ZIP archive: ${(error as Error).message}`
       );
     }
-    const all = zip.getEntries();
-    if (all.length > limits.maxEntries) {
-      throw new DocxImportError(
+    const tooMany = (count: number): DocxImportError =>
+      new DocxImportError(
         'E_IMPORT_TOO_LARGE',
-        `The archive holds ${all.length} entries; the importer accepts at most ${limits.maxEntries}.`
+        `The archive holds ${count} entries; the importer accepts at most ${limits.maxEntries}.`
+      );
+    // The central directory's own count, read before a single entry object
+    // is built: the directory is listed only once it is known to be small.
+    const declared = zip.getEntryCount();
+    if (declared > limits.maxEntries) throw tooMany(declared);
+    let all: AdmZip.IZipEntry[];
+    try {
+      all = zip.getEntries();
+    } catch (error) {
+      throw new DocxImportError(
+        'E_IMPORT_NOT_DOCX',
+        `The file is not a readable ZIP archive: ${(error as Error).message}`
       );
     }
+    if (all.length > limits.maxEntries) throw tooMany(all.length);
     for (const entry of all) {
       if (entry.isDirectory) continue;
       this.entries.set(normalizePath(entry.entryName), entry);
@@ -249,9 +274,13 @@ export class DocxPackage {
     return data;
   }
 
+  /**
+   * A part decoded as text. OPC allows UTF-16 XML, told by its byte-order
+   * mark; anything without one is UTF-8.
+   */
   text(path: string): string | undefined {
     const data = this.bytes(path);
-    return data === undefined ? undefined : Buffer.from(data).toString('utf8');
+    return data === undefined ? undefined : decodeXmlText(data);
   }
 
   /** A part parsed as XML, or nothing when the package has no such part. */
