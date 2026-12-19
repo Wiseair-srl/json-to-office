@@ -203,29 +203,44 @@ const MASK = '\uE001';
  * and nothing about it can be wrong. Links are found the way the compiler finds
  * them: with every span and escape masked, and not at all when the text holds
  * a placeholder, whose parser does not recognise links.
+ *
+ * `spans` are in text order and do not overlap, as `scanSpans` returns them:
+ * the masked text is built in one pass and the spans are walked alongside the
+ * links, so the cost stays linear in the text and the number of spans.
  */
 export function spansOutsideLinkTargets(
   text: string,
   spans: readonly InlineSpan[]
 ): InlineSpan[] {
   if (spans.length === 0 || !text.includes('](')) return [...spans];
-  let masked = text.replace(/\\[*_[\]{}\\]/g, MASK + MASK);
+  const escaped = text.replace(/\\[*_[\]{}\\]/g, MASK + MASK);
+  const pieces: string[] = [];
+  let at = 0;
   for (const span of spans) {
-    masked =
-      masked.slice(0, span.start) +
-      MASK.repeat(span.end - span.start) +
-      masked.slice(span.end);
+    pieces.push(
+      escaped.slice(at, span.start),
+      MASK.repeat(span.end - span.start)
+    );
+    at = span.end;
   }
+  pieces.push(escaped.slice(at));
+  const masked = pieces.join('');
   if (PLACEHOLDER.test(masked)) return [...spans];
   const targets: Array<[number, number]> = [];
   for (const match of masked.matchAll(LINK)) {
     const start = match.index! + match[1].length + 3;
     targets.push([start, start + match[2].length]);
   }
-  return spans.filter(
-    (span) =>
-      !targets.some(([start, end]) => span.start >= start && span.end <= end)
-  );
+  // Both lists run in text order without overlaps: a link ending before a span
+  // ends cannot hold that span or any after it.
+  const outside: InlineSpan[] = [];
+  let next = 0;
+  for (const span of spans) {
+    while (next < targets.length && targets[next][1] < span.end) next += 1;
+    const target = targets[next];
+    if (!target || span.start < target[0]) outside.push(span);
+  }
+  return outside;
 }
 
 function isAttributeBlock(block: string): boolean {

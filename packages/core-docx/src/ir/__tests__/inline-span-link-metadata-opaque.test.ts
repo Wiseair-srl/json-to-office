@@ -53,6 +53,26 @@ describe('a span wrapping a link with span syntax in its title', () => {
     });
   });
 
+  it('keeps a formula in the title out of the math pass', () => {
+    const nodes = parseInline(
+      '[[guide](https://example.test "[\\(x\\)]{size=1}")]{color=FF0000}',
+      { base: {}, hyperlinks: true, math: true }
+    );
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]).toMatchObject({
+      kind: 'hyperlink',
+      target: { kind: 'external', url: 'https://example.test' },
+      tooltip: '[\\(x\\)]{size=1}',
+      children: [
+        {
+          kind: 'text',
+          text: 'guide',
+          formatting: { color: { hex: 'FF0000' } },
+        },
+      ],
+    });
+  });
+
   it('still refuses a span in the link text', () => {
     expect(() =>
       parseInline('[[[a]{size=1}](https://example.test)]{color=FF0000}', {
