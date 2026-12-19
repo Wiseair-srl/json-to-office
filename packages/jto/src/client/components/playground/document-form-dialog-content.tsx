@@ -247,6 +247,13 @@ function DocumentFormDialogContent({
         ],
       },
     ];
+    // Two files of one name are told apart by the folder they sit in.
+    const nameCounts = new Map<string, number>();
+    for (const item of discoveredItems) {
+      nameCounts.set(item.name, (nameCounts.get(item.name) ?? 0) + 1);
+    }
+    const folderOf = (filePath: string) =>
+      filePath.split(/[\\/]/).slice(-3, -1).join('/');
     for (const [location, items] of Object.entries(groupedItems)) {
       if (items.length === 0) continue;
       groups.push({
@@ -255,14 +262,16 @@ function DocumentFormDialogContent({
           value: item.path,
           label: item.name,
           description:
-            item.title && item.title !== item.name
-              ? item.title
-              : item.description,
+            (nameCounts.get(item.name) ?? 0) > 1
+              ? folderOf(item.path)
+              : item.title && item.title !== item.name
+                ? item.title
+                : item.description,
         })),
       });
     }
     return groups;
-  }, [groupedItems, kind]);
+  }, [groupedItems, discoveredItems, kind]);
 
   // Convert discovered items to the format expected by the validation schema
   const templates = useMemo(() => {
