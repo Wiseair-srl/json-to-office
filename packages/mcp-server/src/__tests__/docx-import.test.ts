@@ -6,7 +6,8 @@
  * this build of the generator writes and cannot drift from it.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { promises as fsPromises } from 'node:fs';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -660,6 +661,44 @@ describe('files on disk', () => {
         ]);
       } finally {
         await fs.chmod(theirs, 0o600).catch(() => undefined);
+        await session.close();
+      }
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'takes back a claimed theme name when closing the claim fails',
+    async () => {
+      const session = await connect();
+      // The claim is really made, and only then does closing it fail: the
+      // one moment the file exists and nothing has recorded it yet.
+      const open = fsPromises.open.bind(fsPromises);
+      const spy = vi
+        .spyOn(fsPromises, 'open')
+        .mockImplementation(async (...args: Parameters<typeof open>) => {
+          const handle = await open(...args);
+          if (args[1] !== 'wx') return handle;
+          await handle.close();
+          return {
+            close: async () => {
+              throw new Error('close failed');
+            },
+          } as unknown as typeof handle;
+        });
+      try {
+        const out = await session.import({ path: reportPath });
+        expect(out.ok).toBe(false);
+        expect(codes(out)).toEqual([ERROR_CODES.INTERNAL]);
+        expect(await fs.readdir(session.root)).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+      try {
+        // The name was given back, so the next import gets it unnumbered.
+        const next = await session.import({ path: reportPath });
+        expect(next.themeName).toBe('quarterly-report');
+      } finally {
         await session.close();
       }
     },
