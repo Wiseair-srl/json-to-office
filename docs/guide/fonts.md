@@ -71,6 +71,8 @@ const buffer = await generateBufferFromJson(json, {
 });
 ```
 
+A document can ask for this itself with `embedFonts: true` on its root: it then embeds as if the caller had passed `mode: 'embed'`, unless the caller names a mode, which wins. A `.docx` imported from a file that embeds its fonts gets `embedFonts` and its faces as `data` sources in `fontRegistry`.
+
 The bytes come from the same resolution as the rest of this page — the theme's and document's `fontRegistry`, `extraEntries`, Google Fonts — so a family has to be [registered](#registering-non-safe-fonts) to embed; an unregistered one stays a reference. Safe fonts never embed.
 
 **Where it works.** DOCX, on the default `docxjs` renderer. The `office-open` renderer does not embed yet: asked to, it keeps the references as in `custom` and says so with `FONT_EMBED_UNSUPPORTED_RENDERER`. PPTX does not embed fonts at all and falls back the same way, with `FONT_EMBED_UNSUPPORTED_FORMAT`.

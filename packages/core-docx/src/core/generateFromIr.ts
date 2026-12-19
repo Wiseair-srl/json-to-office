@@ -196,11 +196,19 @@ async function compileDocumentScoped(
   // fetched for it.
   const hasVisual = collectVisualProps(context.document).length > 0;
   const hasHighcharts = containsComponent(context.document, 'highcharts');
-  const embedding = embedsFonts(options.fonts, options.renderer, warnings);
+  // A document that asks for its fonts embedded (`props.embedFonts`) gets the
+  // `embed` mode when the caller names none; a mode the caller names wins.
+  const fonts =
+    options.fonts?.mode === undefined &&
+    (context.document.props as { embedFonts?: boolean } | undefined)
+      ?.embedFonts === true
+      ? { ...options.fonts, mode: 'embed' as const }
+      : options.fonts;
+  const embedding = embedsFonts(fonts, options.renderer, warnings);
   const resolvedFonts = await resolveDocumentFonts(
     context.document,
     context.theme,
-    options.fonts,
+    fonts,
     warnings,
     hasVisual || hasHighcharts || embedding
   );

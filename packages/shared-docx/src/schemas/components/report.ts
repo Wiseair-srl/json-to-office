@@ -41,6 +41,12 @@ export const createReportPropsSchema = (_componentRef?: TSchema) =>
         })
       ),
       fontRegistry: Type.Optional(FontRegistrySchema),
+      embedFonts: Type.Optional(
+        Type.Boolean({
+          description:
+            'Embed the document\'s registered fonts in the file, as Word\'s "Embed fonts in the file" does: the same as the `embed` font export mode, used when the caller names no mode. A mode the caller names wins. Set on a document imported from a .docx that embeds its fonts',
+        })
+      ),
       componentDefaults: Type.Optional(ComponentDefaultsSchema),
       language: Type.Optional(
         Type.String({
