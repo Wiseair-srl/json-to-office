@@ -19,15 +19,7 @@ import {
   FormDescription,
 } from '../ui/form';
 import { Input } from '../ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '../ui/select';
+import { Combobox, type ComboboxGroup } from '../ui/combobox';
 import { useDocumentsStore } from '../../store/documents-store-provider';
 import { useThemesStore } from '../../store/themes-store-provider';
 import { useChatStore } from '../../store/chat-store-provider';
@@ -112,7 +104,6 @@ interface DiscoveredItem {
 }
 
 const EMPTY_TEMPLATE_VALUE = '__empty__';
-const IMPORT_DOCX_VALUE = '__import_docx__';
 
 const OUTCOME_LABELS: Record<ImportOutcome, string> = {
   approximate: 'approximated',
@@ -192,8 +183,7 @@ function DocumentFormDialogContent({
   // Word import: the file picked, and the report shown once it is imported.
   const canImportDocx =
     kind === 'document' && mode === 'create' && FORMAT === 'docx';
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
   const [importResult, setImportResult] = useState<{
     documentName: string;
     themeName: string;
@@ -241,6 +231,38 @@ function DocumentFormDialogContent({
 
     return groups;
   }, [discoveredItems]);
+
+  // The combobox's options: the empty starting point, then each location.
+  const templateGroups = useMemo<ComboboxGroup[]>(() => {
+    const groups: ComboboxGroup[] = [
+      {
+        options: [
+          {
+            value: EMPTY_TEMPLATE_VALUE,
+            label:
+              kind === 'plugin'
+                ? `Starter ${FORMAT} component`
+                : `Empty ${kind}`,
+          },
+        ],
+      },
+    ];
+    for (const [location, items] of Object.entries(groupedItems)) {
+      if (items.length === 0) continue;
+      groups.push({
+        label: location === 'current' ? '📁 Current Directory' : '📦 Project',
+        options: items.map((item) => ({
+          value: item.path,
+          label: item.name,
+          description:
+            item.title && item.title !== item.name
+              ? item.title
+              : item.description,
+        })),
+      });
+    }
+    return groups;
+  }, [groupedItems, kind]);
 
   // Convert discovered items to the format expected by the validation schema
   const templates = useMemo(() => {
@@ -357,8 +379,6 @@ function DocumentFormDialogContent({
       setSelectedItemContent(null);
       setTemplateStatus('idle');
       setSelectedPath(defaultTemplatePath);
-      setImportFile(null);
-      setImportError(null);
       setImportResult(null);
     }
   }, [form, shouldReset]);
@@ -367,14 +387,7 @@ function DocumentFormDialogContent({
    * Import the picked Word file: the derived theme is filed as a theme of its
    * own, named after the document, and the document references it.
    */
-  const importDocx = async (name: string, file: File | null = importFile) => {
-    if (!file) {
-      toast({
-        title: 'Choose a .docx file to import',
-        variant: 'destructive',
-      });
-      return;
-    }
+  const importDocx = async (name: string, file: File) => {
     let documentName = name.trim();
     if (!/\.docx\.json$/i.test(documentName)) {
       documentName = documentName.replace(/\.json$/i, '') + '.docx.json';
@@ -430,7 +443,7 @@ function DocumentFormDialogContent({
 
   /**
    * A Word file picked from the footer: imported at once, named after the
-   * file, without going through the "Base Document" menu.
+   * file unless the author typed a name for an empty document.
    */
   const importPicked = async (file: File | null) => {
     if (!file) return;
@@ -442,22 +455,20 @@ function DocumentFormDialogContent({
       });
       return;
     }
-    setImportError(null);
-    setImportFile(file);
-    setSelectedPath(IMPORT_DOCX_VALUE);
     // A name the author typed is kept; one a picked template filled in is not.
     const typed =
-      selectedPath === EMPTY_TEMPLATE_VALUE ||
-      selectedPath === IMPORT_DOCX_VALUE
+      selectedPath === EMPTY_TEMPLATE_VALUE
         ? form.getValues('name')
         : undefined;
     const name = typed || documentNameFromFile(file.name);
     form.setValue('name', name);
     setIsSubmitting(true);
+    setIsImporting(true);
     try {
       await importDocx(String(name), file);
     } finally {
       setIsSubmitting(false);
+      setIsImporting(false);
     }
   };
 
@@ -466,11 +477,6 @@ function DocumentFormDialogContent({
     try {
       // Add a small delay to show loading state for UX
       await new Promise((resolve) => setTimeout(resolve, 200));
-
-      if (mode === 'create' && selectedPath === IMPORT_DOCX_VALUE) {
-        await importDocx(name as string);
-        return;
-      }
 
       if (mode === 'create') {
         const selectedItem = selectedPath
@@ -768,137 +774,35 @@ function DocumentFormDialogContent({
                         ? 'Start from'
                         : 'Base Document'}
                   </FormLabel>
-                  <Select
-                    onValueChange={(path) => {
-                      if (path === IMPORT_DOCX_VALUE) {
-                        field.onChange(undefined);
-                        setSelectedPath(IMPORT_DOCX_VALUE);
-                        setSelectedItemContent(null);
-                        if (importFile) {
-                          form.setValue(
-                            'name',
-                            documentNameFromFile(importFile.name)
-                          );
-                        }
-                        return;
-                      }
-                      if (path === EMPTY_TEMPLATE_VALUE) {
-                        field.onChange(undefined);
-                        form.setValue('name', '');
-                        setSelectedPath(EMPTY_TEMPLATE_VALUE);
-                        setSelectedItemContent(null);
-                      } else {
-                        const item = itemsByPath.get(path);
-                        if (item) {
-                          field.onChange(item.name);
-                          form.setValue('name', item.name);
-                          setSelectedPath(path);
-                        }
-                      }
-                    }}
-                    defaultValue={defaultTemplatePath}
-                  >
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue
-                          placeholder={`Select a discovered ${kind}`}
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent className="max-h-[300px]">
-                      <SelectItem value={EMPTY_TEMPLATE_VALUE}>
-                        {kind === 'plugin'
-                          ? `Starter ${FORMAT} component`
-                          : `Empty ${kind}`}
-                      </SelectItem>
-                      {canImportDocx && (
-                        <SelectItem value={IMPORT_DOCX_VALUE}>
-                          Import .docx…
-                        </SelectItem>
-                      )}
-                      {Object.entries(groupedItems).map(([location, items]) => {
-                        if (items.length === 0) return null;
-
-                        return (
-                          <SelectGroup key={location}>
-                            <SelectLabel>
-                              {location === 'current'
-                                ? '📁 Current Directory'
-                                : '📦 Project'}
-                            </SelectLabel>
-                            {items.map((item) => {
-                              let secondary: string | undefined;
-                              if (item.title && item.title !== item.name) {
-                                secondary = item.title;
-                              } else if (item.description) {
-                                secondary =
-                                  item.description.length > 40
-                                    ? item.description.substring(0, 40) + '...'
-                                    : item.description;
-                              }
-
-                              return (
-                                <SelectItem
-                                  value={item.path}
-                                  key={item.path}
-                                  className="pl-6"
-                                >
-                                  <span className="flex flex-col">
-                                    <span className="font-medium">
-                                      {item.name}
-                                    </span>
-                                    {secondary && (
-                                      <span className="text-muted-foreground text-xs">
-                                        {secondary}
-                                      </span>
-                                    )}
-                                  </span>
-                                </SelectItem>
-                              );
-                            })}
-                          </SelectGroup>
-                        );
-                      })}
-                    </SelectContent>
-                  </Select>
-                  {selectedPath === IMPORT_DOCX_VALUE && (
-                    <div className="flex flex-col gap-1">
-                      <Input
-                        type="file"
-                        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                        aria-label="Word file to import"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0] ?? null;
-                          if (file && file.size > MAX_DOCX_IMPORT_BYTES) {
-                            setImportFile(null);
-                            setImportError(
-                              `The file is larger than ${MAX_DOCX_IMPORT_BYTES / (1024 * 1024)} MB.`
-                            );
-                            return;
+                  <FormControl>
+                    <Combobox
+                      groups={templateGroups}
+                      value={selectedPath}
+                      onValueChange={(path) => {
+                        if (path === EMPTY_TEMPLATE_VALUE) {
+                          field.onChange(undefined);
+                          form.setValue('name', '');
+                          setSelectedPath(EMPTY_TEMPLATE_VALUE);
+                          setSelectedItemContent(null);
+                        } else {
+                          const item = itemsByPath.get(path);
+                          if (item) {
+                            field.onChange(item.name);
+                            form.setValue('name', item.name);
+                            setSelectedPath(path);
                           }
-                          setImportError(null);
-                          setImportFile(file);
-                          if (file) {
-                            form.setValue(
-                              'name',
-                              documentNameFromFile(file.name),
-                              { shouldValidate: true }
-                            );
-                          }
-                        }}
-                      />
-                      {importError && (
-                        <p className="text-destructive text-sm">
-                          {importError}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                        }
+                      }}
+                      placeholder={`Select a discovered ${kind}`}
+                      searchPlaceholder={`Search ${kind}s…`}
+                      emptyText={`No ${kind} matches`}
+                    />
+                  </FormControl>
                   <FormDescription>
                     {kind === 'plugin'
                       ? 'Start from the starter component, or copy a plugin discovered on disk — the copy is renamed "<name>-custom" so both can exist'
                       : canImportDocx
-                        ? 'Start empty, copy a discovered document, or import a Word file with a theme derived from its styles'
+                        ? 'Start empty or copy a discovered document; Import .docx… brings in a Word file with a theme derived from its styles'
                         : `Start empty or select a discovered ${kind} as a starting point`}
                   </FormDescription>
                   <FormMessage />
@@ -943,7 +847,7 @@ function DocumentFormDialogContent({
               <>
                 <Spinner size="sm" className="mr-2" />
                 {mode === 'create'
-                  ? selectedPath === IMPORT_DOCX_VALUE
+                  ? isImporting
                     ? 'Importing...'
                     : 'Creating...'
                   : mode === 'update'
