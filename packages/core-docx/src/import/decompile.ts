@@ -2225,6 +2225,23 @@ export class Decompiler {
         this.source.paragraph(paragraph.styleId).paragraph,
         paragraph.formatting
       );
+    /** The tab stops a paragraph's tabs go to, when its text has one. */
+    const tabStopsOf = (
+      own: DocxIrParagraphFormatting,
+      itemText: string
+    ): Array<Record<string, unknown>> | undefined => {
+      if (!itemText.includes('\t')) return undefined;
+      const stops = (own.tabStops ?? []).filter(
+        (stop) => stop.type !== 'clear' && stop.positionTwips >= 0
+      );
+      return stops.length > 0
+        ? stops.map((stop) => ({
+            type: stop.type,
+            position: stop.positionTwips,
+            ...(stop.leader ? { leader: stop.leader } : {}),
+          }))
+        : undefined;
+    };
     const opening = written.length > 0 ? formattingOf(written[0]) : truth;
     const closing =
       written.length > 0 ? formattingOf(written[written.length - 1]) : truth;
@@ -2263,6 +2280,8 @@ export class Decompiler {
           if (alignment !== alignmentProp(truth.alignment)) {
             props.alignment = alignment;
           }
+          const tabStops = tabStopsOf(own, itemText);
+          if (tabStops) props.tabStops = tabStops;
           // Keeping a paragraph with the next is what holds a boxed example
           // together on one page.
           if (own.keepNext) props.keepNext = true;
@@ -2293,15 +2312,27 @@ export class Decompiler {
           irIds: [irIds[index]],
         })
       );
-    } else if (text || !image) {
+    }
+    // One paragraph whose text uses a tab keeps the stops it goes to.
+    const singleStops =
+      !items && first && (text || !image)
+        ? tabStopsOf(formattingOf(first), text)
+        : undefined;
+    if (!items && (text || !image)) {
       this.origins.push({
         pointer,
-        textPointer: `${pointer}/content`,
+        textPointer: `${pointer}/content${singleStops ? '/props/text' : ''}`,
         irIds,
       });
     }
     return {
-      content: items ?? (text || !image ? text : image),
+      content:
+        items ??
+        (singleStops
+          ? { name: 'paragraph', props: { text, tabStops: singleStops } }
+          : text || !image
+            ? text
+            : image),
       ...(revision ? { revision } : {}),
       color: shared.props.font?.color ?? '#000000',
       backgroundColor: cell?.shading

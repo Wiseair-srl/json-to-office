@@ -561,3 +561,62 @@ describe('a table of contents whose entries are formatted directly', () => {
     expect(imported.theme.styles?.TOC1).toMatchObject({ size: 15, bold: true });
   });
 });
+
+describe('the paragraph that ends a section', () => {
+  it('stays when it draws a rule', async () => {
+    const imported = await importDocx(
+      await generated(
+        [
+          { name: 'paragraph', props: { text: 'Above' } },
+          { name: 'paragraph', props: { text: 'x' } },
+          { name: 'paragraph', props: { text: 'Below' } },
+        ],
+        (xml) =>
+          xml.replace(
+            /<w:p><w:pPr>(<w:pStyle w:val="Normal"\/>)<w:spacing\/><\/w:pPr><w:r><w:t xml:space="preserve">x<\/w:t><\/w:r><\/w:p>/,
+            '<w:p><w:pPr>$1<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="0" w:color="ECEFF2"/></w:pBdr><w:spacing w:before="400" w:after="200" w:line="20" w:lineRule="exact"/><w:sectPr><w:type w:val="continuous"/></w:sectPr></w:pPr></w:p>'
+          )
+      )
+    );
+    const nodes = (
+      imported.document as unknown as {
+        children: Array<{ children: Node[] }>;
+      }
+    ).children.flatMap((section) => section.children ?? []);
+    expect(nodes.map((n) => n.name)).toContain('divider');
+  });
+});
+
+describe('a table cell whose text uses a tab', () => {
+  it('keeps the tab stop it goes to', async () => {
+    const imported = await importDocx(
+      await generated(
+        [
+          {
+            name: 'table',
+            props: { columns: [{ cells: [{ content: 'Left\tRight' }] }] },
+          },
+        ],
+        (xml) =>
+          xml.replace(
+            /(<w:tc>(?:(?!<w:tc>).)*?<w:p>)<w:pPr>/s,
+            '$1<w:pPr><w:tabs><w:tab w:val="right" w:pos="3000"/></w:tabs>'
+          )
+      )
+    );
+    const table = flow(imported).find((n) => n.name === 'table')!;
+    expect(table.props.columns[0].cells[0].content).toMatchObject({
+      name: 'paragraph',
+      props: { tabStops: [{ type: 'right', position: 3000 }] },
+    });
+    const again = new AdmZip(
+      await generateBufferFromJson(
+        imported.document as never,
+        {
+          customThemes: { [imported.theme.name]: imported.theme },
+        } as never
+      )
+    ).readAsText('word/document.xml');
+    expect(again).toMatch(/<w:tab w:val="right" w:pos="3000"\/>/);
+  });
+});

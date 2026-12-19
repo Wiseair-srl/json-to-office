@@ -759,8 +759,16 @@ class Parser {
       // A section's properties ride on its last paragraph. When that
       // paragraph is otherwise empty it exists only to carry them, which is
       // how a generator ends a section: it is not content of the section.
+      // One that draws a border is a rule on the page, and stays.
+      const drawsBorder =
+        block.kind === 'paragraph' &&
+        Object.values(block.formatting?.borders ?? {}).some(
+          (border) =>
+            border !== undefined && !['none', 'nil'].includes(border.style)
+        );
       if (
         block.kind === 'paragraph' &&
+        !drawsBorder &&
         block.children.every((node) => node.kind === 'bookmarkEnd')
       ) {
         const previous = pending[pending.length - 2];
