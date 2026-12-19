@@ -629,6 +629,11 @@ interface TableRowView {
 function cellText(cell: TableCell | undefined): string {
   if (!cell) return '';
   const content = cell.content;
+  // A cell of several paragraphs reads as its lines.
+  if (Array.isArray(content))
+    return content
+      .map((item) => cellText({ content: item } as TableCell))
+      .join('\n');
   if (typeof content === 'string')
     return stripMarkdown(content.normalize('NFC'));
   if (content && typeof content === 'object') {
@@ -643,6 +648,10 @@ function cellText(cell: TableCell | undefined): string {
 function cellRawText(cell: TableCell | undefined): string {
   if (!cell) return '';
   const content = cell.content;
+  if (Array.isArray(content))
+    return content
+      .map((item) => cellRawText({ content: item } as TableCell))
+      .join('\n');
   if (typeof content === 'string') return content.normalize('NFC');
   if (content && typeof content === 'object') {
     const text = (content as JsonNode).props?.text;

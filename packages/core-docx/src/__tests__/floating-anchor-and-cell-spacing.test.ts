@@ -88,3 +88,45 @@ describe('a table cell spacing', () => {
     expect(cell('Own')).toMatch(/w:after="120"/);
   });
 });
+
+describe('a table cell of several paragraphs', () => {
+  const cellXml = async (content: unknown, cell: object = {}) => {
+    const xml = await documentXml([
+      {
+        name: 'table',
+        props: { columns: [{ cells: [{ content, ...cell }] }] },
+      },
+    ]);
+    return /<w:tc>.*?<\/w:tc>/s.exec(xml)![0];
+  };
+
+  it('writes one paragraph per item, each with the cell spacing', async () => {
+    const tc = await cellXml(['First', 'Second'], {
+      spacing: { before: 0, after: 4 },
+    });
+    const paragraphs = tc.match(/<w:p>.*?<\/w:p>/gs)!;
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]).toContain('>First<');
+    expect(paragraphs[1]).toContain('>Second<');
+    for (const p of paragraphs) expect(p).toMatch(/w:after="80"/);
+  });
+
+  it('lets a paragraph item state its spacing, alignment and line', async () => {
+    const tc = await cellXml([
+      'Label',
+      {
+        name: 'paragraph',
+        props: {
+          text: 'Body',
+          spacing: { before: 6, after: 0 },
+          alignment: 'center',
+          font: { lineSpacing: { type: 'exactly', value: 20 } },
+        },
+      },
+    ]);
+    const body = tc.match(/<w:p>.*?<\/w:p>/gs)![1];
+    expect(body).toMatch(/w:before="120"/);
+    expect(body).toMatch(/w:line="400"/);
+    expect(body).toMatch(/<w:jc w:val="center"\/>/);
+  });
+});

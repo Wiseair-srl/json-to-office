@@ -262,10 +262,21 @@ export function createTablePropsSchema(
         description:
           'Plain text (with inline formatting). A cell of a table in a note holds text only.',
       })
-    : Type.Union([Type.String(), componentRef], {
-        description:
-          'Plain text (with inline formatting), or one component: a paragraph, an image, a visual or a highcharts chart. A cell renders one paragraph, so a statistic, heading, list or table cannot sit in one; for a row of statistics use a columns component with one statistic per column.',
-      });
+    : Type.Union(
+        [
+          Type.String(),
+          componentRef,
+          Type.Array(Type.Union([Type.String(), componentRef]), {
+            minItems: 1,
+            description:
+              'Several paragraphs, one per item: a string, or a paragraph component, which may state its own spacing and alignment. Each item is a paragraph of its own, with the space before and after it that the cell, or the item, gives.',
+          }),
+        ],
+        {
+          description:
+            'Plain text (with inline formatting), or one component: a paragraph, an image, a visual or a highcharts chart; or an array of strings and paragraphs, one paragraph each. A statistic, heading, list or table cannot sit in a cell; for a row of statistics use a columns component with one statistic per column.',
+        }
+      );
 
   const cellFields = {
     color: Type.Optional(HexColorSchema),

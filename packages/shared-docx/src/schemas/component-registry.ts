@@ -320,6 +320,21 @@ export const STANDARD_COMPONENTS_REGISTRY: readonly StandardComponentDefinition[
           reportStructure: false,
           components: TABLE_CELL_COMPONENTS,
         },
+        // A cell of several paragraphs: an array of strings and paragraphs.
+        // One narrowed reference serves every region, so the list is the
+        // same; the deep validator refuses anything but a paragraph here.
+        {
+          path: ['columns', '*', 'header', 'content', '*'],
+          arity: 'component',
+          reportStructure: false,
+          components: TABLE_CELL_COMPONENTS,
+        },
+        {
+          path: ['columns', '*', 'cells', '*', 'content', '*'],
+          arity: 'component',
+          reportStructure: false,
+          components: TABLE_CELL_COMPONENTS,
+        },
       ],
       hasChildren: false,
       category: 'content',

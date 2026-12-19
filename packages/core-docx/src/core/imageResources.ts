@@ -189,6 +189,10 @@ function collectNativeVisualSources(
 }
 
 function collectCellSource(content: unknown, out: Set<string>): void {
+  if (Array.isArray(content)) {
+    for (const item of content) collectCellSource(item, out);
+    return;
+  }
   if (content && typeof content === 'object') {
     collectSources(content as ComponentDefinition, out);
   }

@@ -87,7 +87,7 @@ const DECISIONS = {
   ],
   'table-cell-blocks': [
     'approximate',
-    'Several paragraphs in one table cell: joined with line breaks',
+    'Several paragraphs beside a picture in one table cell: joined with line breaks',
   ],
   'table-layout': [
     'approximate',
