@@ -269,7 +269,7 @@ interface ImageStats {
 }
 
 /**
- * Move each inline raster image to a file under the output root.
+ * Move each inline raster image to a file in `dir`, under the output root.
  *
  * The document is edited in place: `base64` becomes `path`, absolute, so the
  * workspace renders with no `baseDir` to remember. A picture used twice is
@@ -277,13 +277,12 @@ interface ImageStats {
  */
 async function externalizeImages(
   document: unknown,
-  themeName: string,
+  dir: string,
   deps: ToolDeps
 ): Promise<{ ok: true; stats: ImageStats } | Failure> {
   const sources = inlineImages(document);
   const stats: ImageStats = { count: sources.length, files: 0, bytes: 0 };
   const written = new Map<string, string>();
-  const dir = mediaDirName(themeName);
 
   for (const props of sources) {
     const dataUrl = props.base64 as string;
@@ -317,23 +316,125 @@ async function externalizeImages(
   return { ok: true, stats };
 }
 
-/** `base` when no theme is filed under it, else the first free `base-2`, … */
-async function freeThemeName(base: string, deps: ToolDeps): Promise<string> {
-  const root = await deps.outputRoot.ensure();
+/**
+ * What one import has put on disk, so a refusal can take exactly that back.
+ *
+ * An import writes before it knows whether a workspace will come of it, and
+ * two imports can run at once on one connection. So every name is claimed by
+ * creating it — exclusively, which is the one check another import cannot
+ * pass at the same moment — and everything claimed is recorded here before
+ * the next step can fail. `rollback` removes what this import created and puts
+ * back the one thing it may have replaced: a theme the caller named.
+ */
+interface Staging {
+  themeName: string;
+  themePath: string;
+  /** The theme a caller-given name replaces, as it was before this import. */
+  previousTheme?: Buffer;
+  /** The media directory this import created, relative to the output root. */
+  mediaDirName?: string;
+  mediaDir?: string;
+  rollback(): Promise<void>;
+}
+
+const isExisting = (error: unknown): boolean =>
+  (error as NodeJS.ErrnoException)?.code === 'EEXIST';
+
+/** `base`, then `base-2`, `base-3`, … cut so the suffix always fits. */
+const numbered = (base: string, n: number): string =>
+  n === 1 ? base : `${base.slice(0, 72)}-${n}`;
+
+/**
+ * Settle the theme's name and claim its file.
+ *
+ * A name derived from the file is claimed by creating an empty theme file
+ * exclusively, moving to the next number while one exists: two imports of the
+ * same document cannot both be handed `report`. A name the caller gave is
+ * theirs to replace, so nothing is claimed and the file's current bytes are
+ * kept in case the import is refused.
+ */
+async function stageTheme(
+  args: ImportArgs,
+  fileName: string | undefined,
+  deps: ToolDeps
+): Promise<{ ok: true; staging: Staging } | Failure> {
+  const staging: Staging = {
+    themeName: '',
+    themePath: '',
+    async rollback() {
+      if (staging.mediaDir !== undefined) {
+        await fs
+          .rm(staging.mediaDir, { recursive: true, force: true })
+          .catch(() => undefined);
+      }
+      if (staging.themePath === '') return;
+      await (
+        staging.previousTheme === undefined
+          ? fs.rm(staging.themePath, { force: true })
+          : fs.writeFile(staging.themePath, staging.previousTheme)
+      ).catch(() => undefined);
+    },
+  };
+
+  if (args.themeName !== undefined) {
+    const resolved = await deps.outputRoot.resolveOutputPath(
+      themeFileName(args.themeName)
+    );
+    if (!resolved.ok) return resolved;
+    const previous = await fs.readFile(resolved.path).catch(() => undefined);
+    if (previous !== undefined) staging.previousTheme = previous;
+    staging.themeName = args.themeName;
+    staging.themePath = resolved.path;
+    return { ok: true, staging };
+  }
+
+  const base =
+    fileName === undefined ? FALLBACK_NAME : themeNameFromFileName(fileName);
   for (let n = 1; ; n += 1) {
-    const candidate = n === 1 ? base : `${base.slice(0, 72)}-${n}`;
+    const candidate = numbered(base, n);
+    const resolved = await deps.outputRoot.resolveOutputPath(
+      themeFileName(candidate)
+    );
+    if (!resolved.ok) return resolved;
     try {
-      await fs.access(path.join(root, themeFileName(candidate)));
-    } catch {
-      return candidate;
+      await (await fs.open(resolved.path, 'wx', 0o600)).close();
+    } catch (error) {
+      if (isExisting(error)) continue;
+      throw error;
     }
+    staging.themeName = candidate;
+    staging.themePath = resolved.path;
+    return { ok: true, staging };
   }
 }
 
-/** What the import left on disk, removed when no workspace came of it. */
-async function discard(files: readonly string[]): Promise<void> {
-  for (const file of files) {
-    await fs.rm(file, { recursive: true, force: true }).catch(() => undefined);
+/**
+ * Create a media directory no other import has.
+ *
+ * One per import, never one per theme name: an earlier workspace names its
+ * pictures by absolute path, so a later import under the same name must not
+ * empty or refill the directory they live in.
+ */
+async function stageMediaDir(
+  staging: Staging,
+  deps: ToolDeps
+): Promise<Failure | undefined> {
+  for (let n = 1; ; n += 1) {
+    const name =
+      n === 1
+        ? mediaDirName(staging.themeName)
+        : `${mediaDirName(staging.themeName)}-${n}`;
+    const resolved = await deps.outputRoot.resolveOutputPath(name);
+    if (!resolved.ok) return resolved;
+    try {
+      await fs.mkdir(resolved.path);
+    } catch (error) {
+      if (isExisting(error)) continue;
+      throw error;
+    }
+    staging.mediaDirName = name;
+    staging.mediaDir = resolved.path;
+    return undefined;
   }
 }
 
@@ -603,82 +704,84 @@ export function register(server: McpServer, deps: ToolDeps): void {
             );
           }
 
-          const themeName =
-            args.themeName ??
-            (await freeThemeName(
-              source.fileName === undefined
-                ? FALLBACK_NAME
-                : themeNameFromFileName(source.fileName),
-              deps
-            ));
+          const staged = await stageTheme(args, source.fileName, deps);
+          if (!staged.ok) return staged;
+          const { staging } = staged;
+          const { themeName } = staging;
 
+          // Everything from here has files to answer for. A refusal takes them
+          // back and so does a throw — a full disk part-way through the
+          // pictures is as much a refused import as a document too large.
+          const refused = async <T extends Failure>(result: T): Promise<T> => {
+            await staging.rollback();
+            return result;
+          };
           let imported: DocxImportResult;
-          try {
-            imported = await importDocx(source.bytes, {
-              themeName,
-              limits: { maxArchiveBytes: deps.maxImportBytes },
-            });
-          } catch (error) {
-            const refusal = importRefusal(error);
-            if (refusal) return refusal;
-            throw error;
-          }
-
-          const written: string[] = [];
           let images: ImageStats;
-          if (args.images === 'inline') {
-            images = {
-              count: inlineImages(imported.document).length,
-              files: 0,
-              bytes: 0,
-            };
-          } else {
-            // A re-import under the same name starts from an empty directory,
-            // so a picture the new file no longer has does not linger.
-            const stale = await deps.outputRoot.resolveOutputPath(
-              mediaDirName(themeName)
-            );
-            if (!stale.ok) return stale;
-            await discard([stale.path]);
-            const moved = await externalizeImages(
-              imported.document,
-              themeName,
-              deps
-            );
-            if (!moved.ok) {
-              await discard([stale.path]);
-              return moved;
+          let themePath: string;
+          let created: Awaited<ReturnType<typeof store.create>> & { ok: true };
+          try {
+            try {
+              imported = await importDocx(source.bytes, {
+                themeName,
+                limits: { maxArchiveBytes: deps.maxImportBytes },
+              });
+            } catch (error) {
+              const refusal = importRefusal(error);
+              if (refusal) return await refused(refusal);
+              throw error;
             }
-            images = moved.stats;
-            if (images.dir !== undefined) written.push(images.dir);
-          }
 
-          const theme = await deliverArtifact(
-            Buffer.from(`${JSON.stringify(imported.theme, null, 2)}\n`),
-            {
-              filename: themeFileName(themeName),
-              mimeType: 'application/json',
-              outputRoot: deps.outputRoot,
+            if (args.images === 'inline') {
+              images = {
+                count: inlineImages(imported.document).length,
+                files: 0,
+                bytes: 0,
+              };
+            } else {
+              const unstaged = await stageMediaDir(staging, deps);
+              if (unstaged) return await refused(unstaged);
+              const moved = await externalizeImages(
+                imported.document,
+                staging.mediaDirName as string,
+                deps
+              );
+              if (!moved.ok) return await refused(moved);
+              images = moved.stats;
+              if (images.files === 0 && staging.mediaDir !== undefined) {
+                // Nothing to keep: a document without pictures leaves no
+                // empty directory behind.
+                await fs.rmdir(staging.mediaDir).catch(() => undefined);
+                delete staging.mediaDir;
+              }
             }
-          );
-          if (!theme.ok || theme.artifact.mode !== 'path') {
-            await discard(written);
-            return theme.ok
-              ? failure(ERROR_CODES.INTERNAL, 'The theme was not written.')
-              : theme;
-          }
-          written.push(theme.artifact.path);
 
-          const title =
-            args.title ?? source.fileName ?? `${FALLBACK_NAME}.docx`;
-          const created = await store.create({
-            format: 'docx',
-            document: imported.document,
-            title,
-          });
-          if (!created.ok) {
-            await discard(written);
-            return created;
+            const theme = await deliverArtifact(
+              Buffer.from(`${JSON.stringify(imported.theme, null, 2)}\n`),
+              {
+                filename: themeFileName(themeName),
+                mimeType: 'application/json',
+                outputRoot: deps.outputRoot,
+              }
+            );
+            if (!theme.ok) return await refused(theme);
+            if (theme.artifact.mode !== 'path') {
+              return await refused(
+                failure(ERROR_CODES.INTERNAL, 'The theme was not written.')
+              );
+            }
+            themePath = theme.artifact.path;
+
+            const opened = await store.create({
+              format: 'docx',
+              document: imported.document,
+              title: args.title ?? source.fileName ?? `${FALLBACK_NAME}.docx`,
+            });
+            if (!opened.ok) return await refused(opened);
+            created = opened;
+          } catch (error) {
+            await staging.rollback();
+            throw error;
           }
 
           const diagnostics: Diagnostic[] = [...(created.warnings ?? [])];
@@ -690,7 +793,7 @@ export function register(server: McpServer, deps: ToolDeps): void {
             revision: record.revision,
             workspace: record,
             themeName,
-            themePath: theme.artifact.path,
+            themePath,
             ...(images.dir !== undefined && { imagesDir: images.dir }),
             report: cappedReport(
               imported.report,
@@ -705,7 +808,7 @@ export function register(server: McpServer, deps: ToolDeps): void {
                 imageBytes: images.bytes,
               }),
             },
-            next: `Pass themePath "${theme.artifact.path}" to jto_validate, jto_preview and jto_generate with this handle, so the derived theme "${themeName}" resolves. Read report.constructs before editing: it lists what the import approximated, rasterized or dropped.`,
+            next: `Pass themePath "${themePath}" to jto_validate, jto_preview and jto_generate with this handle, so the derived theme "${themeName}" resolves. Read report.constructs before editing: it lists what the import approximated, rasterized or dropped.`,
           };
         })
       )

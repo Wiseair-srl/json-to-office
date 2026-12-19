@@ -296,7 +296,7 @@ export function register(server: McpServer, deps: ToolDeps): void {
           // that does not load replaces nothing, and the finding stands.
           const themeSupplied =
             themePath.path !== undefined &&
-            (await themeFileLoads(themePath.path));
+            (await themeFileLoads(adapter, themePath.path));
           const references = [
             ...(themeSupplied
               ? []
