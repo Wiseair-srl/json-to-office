@@ -147,6 +147,15 @@ export async function decompileDocx(
   const generated = await generatedStyles(derived.theme);
   const decompiler = new Decompiler(ir, source, generated, derived, findings);
   const document = decompiler.document();
+  // The faces the file embeds travel with the JSON, and generation embeds
+  // them again: its text measures in them, not in whatever a reader has.
+  if (parsed.embeddedFonts) {
+    document.props = {
+      ...document.props,
+      embedFonts: true,
+      fontRegistry: parsed.embeddedFonts.registry,
+    };
+  }
   const theme = promoteRepeatedSpans(
     document,
     derived.theme,

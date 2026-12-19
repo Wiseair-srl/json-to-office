@@ -56,6 +56,12 @@ import {
   type ImportFinding,
 } from './findings';
 import { readChart } from './chart';
+import {
+  DEFAULT_EMBEDDED_FONT_LIMITS,
+  readEmbeddedFonts,
+  type EmbeddedFontLimits,
+  type EmbeddedFonts,
+} from './fonts';
 import { mergeParagraphFormatting } from './styles';
 import { ommlToLatex } from './omml';
 import {
@@ -89,6 +95,8 @@ import {
 export interface ParseDocxOptions {
   /** Override any of the import limits; the rest keep their defaults. */
   limits?: Partial<DocxImportLimits>;
+  /** Override any of the caps on embedded fonts carried over. */
+  fontLimits?: Partial<EmbeddedFontLimits>;
 }
 
 /** A table style, kept beside the IR: the IR has no table styles. */
@@ -143,6 +151,11 @@ export interface ParsedDocx {
   findings: ImportFinding[];
   /** The style a paragraph with no `w:pStyle` takes. */
   defaultParagraphStyleId?: string;
+  /**
+   * The fonts the file embeds, one registry entry per family, and whether it
+   * asked for them to be embedded. The IR has no fonts of its own.
+   */
+  embeddedFonts?: EmbeddedFonts;
 }
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -212,7 +225,13 @@ class Parser {
    */
   private chromeElements = 0;
 
-  constructor(private readonly pkg: DocxPackage) {}
+  /** The fonts the file embeds; read by `parse()`. */
+  embeddedFonts: EmbeddedFonts | undefined;
+
+  constructor(
+    private readonly pkg: DocxPackage,
+    private readonly fontLimits: EmbeddedFontLimits = DEFAULT_EMBEDDED_FONT_LIMITS
+  ) {}
 
   parse(): DocxIR {
     const main = this.pkg.mainDocumentPath();
@@ -249,6 +268,20 @@ class Parser {
       ? this.pkg.xml(partOf('settings')!)
       : undefined;
     const language = styles.defaults.run.language;
+    this.embeddedFonts = this.inPart(partOf('fontTable') ?? '', () => {
+      const fonts = readEmbeddedFonts(
+        this.pkg,
+        partOf('fontTable'),
+        settings,
+        this.fontLimits
+      );
+      for (const face of fonts.skipped) {
+        this.note('embedded-font', {
+          detail: `${face.family} ${face.face}: ${face.reason}`,
+        });
+      }
+      return fonts;
+    });
 
     return {
       schemaVersion: DOCX_IR_SCHEMA_VERSION,
@@ -2534,13 +2567,19 @@ export function parseDocx(
     ...options.limits,
     xml: { ...DEFAULT_IMPORT_LIMITS.xml, ...options.limits?.xml },
   });
-  const parser = new Parser(pkg);
+  const parser = new Parser(pkg, {
+    ...DEFAULT_EMBEDDED_FONT_LIMITS,
+    ...options.fontLimits,
+  });
   const ir = parser.parse();
   return {
     ir,
     findings: parser.findings.list,
     ...(parser.defaultParagraphStyleId
       ? { defaultParagraphStyleId: parser.defaultParagraphStyleId }
+      : {}),
+    ...(parser.embeddedFonts?.registry.length
+      ? { embeddedFonts: parser.embeddedFonts }
       : {}),
   };
 }

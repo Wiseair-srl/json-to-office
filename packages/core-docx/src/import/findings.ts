@@ -61,6 +61,10 @@ const DECISIONS = {
   ],
   'activex-control': ['drop', 'ActiveX control'],
   'unsupported-image': ['drop', 'Image in a format the generator cannot embed'],
+  'embedded-font': [
+    'drop',
+    'Embedded font face: not carried over, so its text falls back to another font',
+  ],
   'unknown-element': ['drop', 'Element the importer does not know'],
 
   // IR constructs the authoring schema has no prop for.
