@@ -162,3 +162,16 @@ describe('a list whose items each carry space before and after', () => {
     }
   });
 });
+
+describe('a paragraph that ends in a line break', () => {
+  it('gives its mark the text before the break, which sets the last line', async () => {
+    const xml = await documentXml([
+      { name: 'paragraph', props: { text: 'Title\n', font: { size: 20 } } },
+    ]);
+    const paragraph = /<w:p>(?:(?!<\/w:p>).)*>Title<.*?<\/w:p>/s.exec(xml)![0];
+    const mark = /<w:pPr>.*?<w:rPr>(.*?)<\/w:rPr>.*?<\/w:pPr>/s.exec(
+      paragraph
+    )?.[1];
+    expect(mark).toContain('<w:sz w:val="40"/>');
+  });
+});

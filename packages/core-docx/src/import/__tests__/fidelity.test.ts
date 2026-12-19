@@ -620,3 +620,39 @@ describe('a table cell whose text uses a tab', () => {
     expect(again).toMatch(/<w:tab w:val="right" w:pos="3000"\/>/);
   });
 });
+
+describe('a picture floated above a break that clears it', () => {
+  it('comes back inline, with the cleared line after it', async () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><rect width="100" height="20"/></svg>';
+    const imported = await importDocx(
+      await generated(
+        [
+          {
+            name: 'image',
+            props: {
+              svg,
+              width: 100,
+              height: 20,
+              floating: {
+                horizontalPosition: { relative: 'column', align: 'left' },
+                verticalPosition: { relative: 'paragraph', align: 'top' },
+                wrap: { type: 'square' },
+              },
+            },
+          },
+          { name: 'paragraph', props: { text: 'Title' } },
+        ],
+        (xml) =>
+          xml.replace(
+            /(<\/w:drawing><\/w:r>)(<\/w:p>)/,
+            '$1<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r>$2'
+          )
+      )
+    );
+    const [first, second] = flow(imported);
+    expect(first.name).toBe('image');
+    expect(first.props.floating).toBeUndefined();
+    expect(second).toMatchObject({ name: 'paragraph', props: { text: '' } });
+  });
+});
