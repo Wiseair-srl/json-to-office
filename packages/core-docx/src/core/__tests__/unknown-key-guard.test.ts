@@ -121,7 +121,14 @@ function buildValue(
   if (!schema || typeof schema !== 'object') {
     throw new Error('missing schema');
   }
-  if (schema === MARKER) return structuredClone(PLACEHOLDER_COMPONENT);
+  if (schema === MARKER) {
+    // A component stands for itself: it cannot carry a path past it, which
+    // belongs to a sibling branch (an array of cell paragraphs, say).
+    if (includePath.length > 0) {
+      throw new Error('cannot materialize a path inside a component');
+    }
+    return structuredClone(PLACEHOLDER_COMPONENT);
+  }
   if (schema.$ref) {
     throw new Error('cannot build a recursive $ref value');
   }
