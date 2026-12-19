@@ -17,6 +17,7 @@ import {
   BookmarkEnd,
   BookmarkStart,
   ColumnBreak,
+  PageBreak,
   CommentRangeEnd,
   CommentRangeStart,
   CommentReference,
@@ -319,7 +320,8 @@ export function inlineChildren(
         break;
 
       case 'pageBreak':
-        out.push(new TextRun({ break: 1 }));
+        // `<w:r><w:br w:type="page"/></w:r>`: Word's manual page break.
+        out.push(new PageBreak());
         break;
 
       case 'bookmarkStart':
@@ -710,6 +712,9 @@ export function paragraphOptions(
   if (formatting.keepLines !== undefined) {
     options.keepLines = formatting.keepLines;
   }
+  if (formatting.pageBreakBefore !== undefined) {
+    options.pageBreakBefore = formatting.pageBreakBefore;
+  }
   if (formatting.outlineLevel !== undefined) {
     options.outlineLevel = formatting.outlineLevel;
   }
@@ -737,7 +742,14 @@ function emptyParagraphMark(
 ): DocxIrRunFormatting | undefined {
   let formatting: DocxIrRunFormatting | undefined;
   for (const node of block.children) {
-    if (node.kind === 'bookmarkStart' || node.kind === 'bookmarkEnd') continue;
+    // A manual page break leaves the paragraph empty of text: its mark still
+    // gives the line after the break its height.
+    if (
+      node.kind === 'bookmarkStart' ||
+      node.kind === 'bookmarkEnd' ||
+      node.kind === 'pageBreak'
+    )
+      continue;
     if (node.kind !== 'text' || node.text !== '') return undefined;
     formatting ??= node.formatting;
   }

@@ -130,8 +130,9 @@ describe('import: breaks and origins', () => {
       'paragraph',
       'list',
     ]);
+    // The break paragraph is a manual page break, kept as an empty paragraph.
     const texts = originTexts(imported);
-    expect(texts).toEqual(['Alpha', 'One', 'Two']);
+    expect(texts).toEqual(['Alpha', '', 'One', 'Two']);
   });
 
   it('addresses a text box’s text from the slot the box takes', async () => {

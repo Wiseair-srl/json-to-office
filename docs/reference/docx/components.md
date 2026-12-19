@@ -117,24 +117,24 @@ In `lineSpacing`, `value` is points for `exactly` and `atLeast` and a multiple o
 
 A document heading. Headings feed the [table of contents](#toc) and Word's navigation pane.
 
-| Prop           | Type                                                                                 | Required | Default             | Description                                                           |
-| -------------- | ------------------------------------------------------------------------------------ | -------- | ------------------- | --------------------------------------------------------------------- |
-| `text`         | `string`                                                                             | **yes**  | —                   | Heading text (inline markdown supported)                              |
-| `level`        | `1`–`6`                                                                              | no       | `1`                 | Heading level                                                         |
-| `font`         | partial font object                                                                  | no       | theme               | Local font override                                                   |
-| `language`     | `string` (BCP-47)                                                                    | no       | document `language` | Local proofing language                                               |
-| `noProof`      | `boolean`                                                                            | no       | —                   | Disable spell/grammar check on this heading                           |
-| `noProofWords` | `string[]`                                                                           | no       | —                   | Extra no-proof words, merged with the document list                   |
-| `alignment`    | `'left'` \| `'center'` \| `'right'` \| `'justify'`                                   | no       | theme               |                                                                       |
-| `spacing`      | `{ before?, after? }` (points)                                                       | no       | theme               |                                                                       |
-| `lineSpacing`  | `number` \| `{ type: 'single'\|'atLeast'\|'exactly'\|'double'\|'multiple', value? }` | no       | theme               |                                                                       |
-| `pageBreak`    | `boolean`                                                                            | no       | —                   | Page break before the heading                                         |
-| `columnBreak`  | `boolean`                                                                            | no       | —                   | Column break before the heading                                       |
-| `numbering`    | `boolean`                                                                            | no       | —                   | Auto-number this heading (see below)                                  |
-| `keepNext`     | `boolean`                                                                            | no       | —                   | Keep with the next paragraph                                          |
-| `keepLines`    | `boolean`                                                                            | no       | —                   | Keep all lines on one page                                            |
-| `revision`     | `Revision`                                                                           | no       | —                   | Tracked-change segments (see [Revisions](#revisions-tracked-changes)) |
-| `comment`      | `Comment`                                                                            | no       | —                   | Review comment (see [Comments](#comments))                            |
+| Prop           | Type                                                                                 | Required | Default             | Description                                                              |
+| -------------- | ------------------------------------------------------------------------------------ | -------- | ------------------- | ------------------------------------------------------------------------ |
+| `text`         | `string`                                                                             | **yes**  | —                   | Heading text (inline markdown supported)                                 |
+| `level`        | `1`–`6`                                                                              | no       | `1`                 | Heading level                                                            |
+| `font`         | partial font object                                                                  | no       | theme               | Local font override                                                      |
+| `language`     | `string` (BCP-47)                                                                    | no       | document `language` | Local proofing language                                                  |
+| `noProof`      | `boolean`                                                                            | no       | —                   | Disable spell/grammar check on this heading                              |
+| `noProofWords` | `string[]`                                                                           | no       | —                   | Extra no-proof words, merged with the document list                      |
+| `alignment`    | `'left'` \| `'center'` \| `'right'` \| `'justify'`                                   | no       | theme               |                                                                          |
+| `spacing`      | `{ before?, after? }` (points)                                                       | no       | theme               |                                                                          |
+| `lineSpacing`  | `number` \| `{ type: 'single'\|'atLeast'\|'exactly'\|'double'\|'multiple', value? }` | no       | theme               |                                                                          |
+| `pageBreak`    | `boolean`                                                                            | no       | —                   | Page break before the heading (`w:pageBreakBefore`, in the same section) |
+| `columnBreak`  | `boolean`                                                                            | no       | —                   | Column break before the heading                                          |
+| `numbering`    | `boolean`                                                                            | no       | —                   | Auto-number this heading (see below)                                     |
+| `keepNext`     | `boolean`                                                                            | no       | —                   | Keep with the next paragraph                                             |
+| `keepLines`    | `boolean`                                                                            | no       | —                   | Keep all lines on one page                                               |
+| `revision`     | `Revision`                                                                           | no       | —                   | Tracked-change segments (see [Revisions](#revisions-tracked-changes))    |
+| `comment`      | `Comment`                                                                            | no       | —                   | Review comment (see [Comments](#comments))                               |
 
 ```json
 {
@@ -155,27 +155,27 @@ Only numbered headings advance the counters: an unnumbered heading in the middle
 
 Body text. The workhorse component — also used inside headers, footers, table cells, and text boxes.
 
-| Prop           | Type                                               | Required | Default             | Description                                                 |
-| -------------- | -------------------------------------------------- | -------- | ------------------- | ----------------------------------------------------------- |
-| `text`         | `string`                                           | **yes**  | —                   | Paragraph text (inline markdown, placeholders, hyperlinks)  |
-| `font`         | partial font object                                | no       | theme               | Local font override (nested — there are no flat font props) |
-| `themeStyle`   | `string`                                           | no       | —                   | Name of a style from the theme's `styles` map               |
-| `language`     | `string` (BCP-47)                                  | no       | document `language` | Local proofing language                                     |
-| `noProof`      | `boolean`                                          | no       | —                   | Disable proofing                                            |
-| `noProofWords` | `string[]`                                         | no       | —                   | Merged with the document list                               |
-| `boldColor`    | `string`                                           | no       | —                   | Color applied only to `**bold**` segments                   |
-| `spacing`      | `{ before?, after? }` (points)                     | no       | theme               |                                                             |
-| `alignment`    | `'left'` \| `'center'` \| `'right'` \| `'justify'` | no       | theme               |                                                             |
-| `pageBreak`    | `boolean`                                          | no       | —                   | Page break before                                           |
-| `columnBreak`  | `boolean`                                          | no       | —                   | Column break before                                         |
-| `floating`     | frame object                                       | no       | —                   | Render as a positioned text frame (see below)               |
-| `keepNext`     | `boolean`                                          | no       | —                   |                                                             |
-| `keepLines`    | `boolean`                                          | no       | —                   |                                                             |
-| `id`           | `string`                                           | no       | —                   | Bookmark anchor targeted by internal links `[text](#id)`    |
-| `revision`     | `Revision`                                         | no       | —                   | Tracked-change segments                                     |
-| `comment`      | `Comment`                                          | no       | —                   | Review comment (see [Comments](#comments))                  |
-| `footnotes`    | `Note[]` (min 1)                                   | no       | —                   | Footnote bodies for the `[^id]` markers in `text`           |
-| `endnotes`     | `Note[]` (min 1)                                   | no       | —                   | Endnote bodies for the `[^id]` markers in `text`            |
+| Prop           | Type                                               | Required | Default             | Description                                                                                                                                      |
+| -------------- | -------------------------------------------------- | -------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `text`         | `string`                                           | **yes**  | —                   | Paragraph text (inline markdown, placeholders, hyperlinks)                                                                                       |
+| `font`         | partial font object                                | no       | theme               | Local font override (nested — there are no flat font props)                                                                                      |
+| `themeStyle`   | `string`                                           | no       | —                   | Name of a style from the theme's `styles` map                                                                                                    |
+| `language`     | `string` (BCP-47)                                  | no       | document `language` | Local proofing language                                                                                                                          |
+| `noProof`      | `boolean`                                          | no       | —                   | Disable proofing                                                                                                                                 |
+| `noProofWords` | `string[]`                                         | no       | —                   | Merged with the document list                                                                                                                    |
+| `boldColor`    | `string`                                           | no       | —                   | Color applied only to `**bold**` segments                                                                                                        |
+| `spacing`      | `{ before?, after? }` (points)                     | no       | theme               |                                                                                                                                                  |
+| `alignment`    | `'left'` \| `'center'` \| `'right'` \| `'justify'` | no       | theme               |                                                                                                                                                  |
+| `pageBreak`    | `boolean`                                          | no       | —                   | Page break before (`w:pageBreakBefore`, in the same section). An empty paragraph with it is Word's manual page break: a `w:br w:type="page"` run |
+| `columnBreak`  | `boolean`                                          | no       | —                   | Column break before                                                                                                                              |
+| `floating`     | frame object                                       | no       | —                   | Render as a positioned text frame (see below)                                                                                                    |
+| `keepNext`     | `boolean`                                          | no       | —                   |                                                                                                                                                  |
+| `keepLines`    | `boolean`                                          | no       | —                   |                                                                                                                                                  |
+| `id`           | `string`                                           | no       | —                   | Bookmark anchor targeted by internal links `[text](#id)`                                                                                         |
+| `revision`     | `Revision`                                         | no       | —                   | Tracked-change segments                                                                                                                          |
+| `comment`      | `Comment`                                          | no       | —                   | Review comment (see [Comments](#comments))                                                                                                       |
+| `footnotes`    | `Note[]` (min 1)                                   | no       | —                   | Footnote bodies for the `[^id]` markers in `text`                                                                                                |
+| `endnotes`     | `Note[]` (min 1)                                   | no       | —                   | Endnote bodies for the `[^id]` markers in `text`                                                                                                 |
 
 The `floating` frame object: `horizontalPosition` / `verticalPosition` as `{ relative: 'margin' | 'page' | 'text', align?, offset? }` (offsets in twips or `"%"` strings), `wrap.type` (`'around'` \| `'none'` \| `'notBeside'` \| `'through'` \| `'tight'` \| `'auto'`), `lockAnchor`, and `width`/`height` in twips.
 

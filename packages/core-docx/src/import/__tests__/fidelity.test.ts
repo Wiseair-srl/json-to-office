@@ -330,3 +330,55 @@ describe('lists', () => {
     expect(list.props.spacing).toMatchObject({ before: 4, after: 3, item: 7 });
   });
 });
+
+describe('a page break in one section', () => {
+  const regenerate = async (imported: ImportedDocx): Promise<string> =>
+    new AdmZip(
+      await generateBufferFromJson(
+        imported.document as never,
+        {
+          customThemes: { [imported.theme.name]: imported.theme },
+        } as never
+      )
+    ).readAsText('word/document.xml');
+
+  it('keeps a manual page break as the paragraph Word wrote', async () => {
+    const imported = await importDocx(
+      await generated(paragraphs(['One', 'x', 'Two']), (xml) =>
+        xml.replace(
+          /<w:r><w:t xml:space="preserve">x<\/w:t><\/w:r>/,
+          '<w:r><w:br w:type="page"/></w:r>'
+        )
+      )
+    );
+    expect(
+      flow(imported).map((n) => [n.props.text, n.props.pageBreak])
+    ).toEqual([
+      ['One', undefined],
+      ['', true],
+      ['Two', undefined],
+    ]);
+    const again = await regenerate(imported);
+    expect(again.match(/<w:sectPr\b/g)).toHaveLength(1);
+    expect(again).not.toContain('<w:pageBreakBefore/>');
+    expect(again).toMatch(/<w:br w:type="page"\/>(?:(?!<w:p>).)*?<\/w:p>/s);
+  });
+
+  it('breaks before a paragraph with text inside the section', async () => {
+    const imported = await importDocx(
+      await generated(paragraphs(['One', 'Two']), (xml) =>
+        xml.replace(
+          /(<w:r><w:t xml:space="preserve">Two)/,
+          '<w:r><w:br w:type="page"/></w:r>$1'
+        )
+      )
+    );
+    expect(flow(imported).map((n) => n.props.pageBreak)).toEqual([
+      undefined,
+      true,
+    ]);
+    const again = await regenerate(imported);
+    expect(again.match(/<w:sectPr\b/g)).toHaveLength(1);
+    expect(again).toMatch(/<w:pageBreakBefore\/>(?:(?!<\/w:p>).)*>Two</s);
+  });
+});

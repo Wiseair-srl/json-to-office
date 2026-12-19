@@ -1391,6 +1391,13 @@ function compileParagraph(
   const styleId = definedParagraphStyleId(props.themeStyle, ctx.theme);
   if (styleId && !ctx.styleIds.has(styleId)) ctx.styleIds.add(styleId);
 
+  // An empty paragraph that breaks the page is Word's manual page break
+  // (Ctrl+Enter), and is written as Word writes one: the break is the
+  // paragraph's content, `<w:br w:type="page"/>`, and its empty mark follows
+  // it. A paragraph with text breaks before itself (`w:pageBreakBefore`).
+  const manualBreak =
+    props.pageBreak === true && text === '' && !props.revision;
+
   const children = compileRuns(
     props,
     text,
@@ -1400,6 +1407,10 @@ function compileParagraph(
     true,
     scope.measureTwips
   );
+  if (manualBreak) {
+    children.unshift({ kind: 'pageBreak' });
+    ctx.features.require('breaks', path);
+  }
   // A paragraph is a bookmark target only when the author asked for one, and
   // the id is a prop — unlike a heading, whose id sits on the component.
   const bookmarkName = typeof props.id === 'string' ? props.id : undefined;
@@ -1417,6 +1428,7 @@ function compileParagraph(
         // paragraph with none is distinguishable from a heading, which
         // deliberately leaves its style's spacing alone.
         alwaysSpacing: true,
+        pageBreakBefore: props.pageBreak === true && !manualBreak,
       }),
       bookmarkName,
       ...(props.comment
@@ -1465,7 +1477,10 @@ function compileHeading(
       styleId: `Heading${level}`,
       // A heading with no stated alignment is left-aligned; its style's own
       // spacing is left untouched.
-      formatting: paragraphFormatting(props, ctx, { defaultAlignment: 'left' }),
+      formatting: paragraphFormatting(props, ctx, {
+        defaultAlignment: 'left',
+        pageBreakBefore: props.pageBreak === true,
+      }),
       bookmarkName,
       ...(props.comment
         ? { commentIds: declareComment(props.comment, ctx, path) }
@@ -3998,6 +4013,11 @@ function paragraphFormatting(
   extra: {
     outlineLevel?: number;
     alwaysSpacing?: boolean;
+    /**
+     * `pageBreak` on a body heading or paragraph: the paragraph starts a new
+     * page, as Word's "Page break before" says, without a section break.
+     */
+    pageBreakBefore?: boolean;
     defaultAlignment?: DocxIrParagraphFormatting['alignment'];
   } = {}
 ): DocxIrParagraphFormatting | undefined {
@@ -4034,6 +4054,7 @@ function paragraphFormatting(
     );
     ctx.features.require('tab-stops', 'formatting');
   }
+  if (extra.pageBreakBefore) formatting.pageBreakBefore = true;
   if (props.keepNext !== undefined) formatting.keepNext = props.keepNext;
   if (props.keepLines !== undefined) formatting.keepLines = props.keepLines;
   if (extra.outlineLevel !== undefined) {

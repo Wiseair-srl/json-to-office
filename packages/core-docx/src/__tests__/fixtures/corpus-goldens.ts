@@ -54,8 +54,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '3dcf161e79fa51e37fc5d2a162824d9118b2a3d05bce89ff0f91a574e28289f7',
   'text/tab-stops':
     '5dbffa4f94636c22fa4645b67c7157d51fd976f75ead18a8918897eb8b2d9fca',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'text/breaks-and-keeps':
-    '979782ff098d3c038a693a5b6d6ebbe4bc801d7b7ced5dde29904a826ff77369',
+    '5aa34e8139b6c51aee2fb8d95b6fb834c89fd9f09ec0bec68afe83139d50b1ed',
   'text/column-break':
     'aea74c2f9cebb3b32e098b07d66520e7dca0efad9dc8981ac07f1ec67ee0509e',
   'text/alignment':
@@ -100,8 +101,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '0f9cea4152bd6433eb9d03662275267088e4639574b703979a4b1fb3df438301',
   'text/floating-frame':
     '4b8e5c230ca06336a7decf32b55bb2d4a717886b9903c1418e803aa57f815102',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'text/all-features-combined':
-    'f1a8183111f96164b8e87d512f2dc8424f64796c9c75487722387d1e1102bc06',
+    'e2bcd26fa4540217b157f0c983045441ebaf3ed7a8f5a405cb1b9f56c2c163b7',
   'structure/minimal':
     'fa148117d89428733a215a21f7948cc66234efa685a6129afae3d20896703d51',
   'structure/metadata-full':
@@ -174,8 +176,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '515ef5f0e7a6c1eeacfa735b4a5a0b640095d35cb630c55b0d0d3b58a3f252d2',
   'headings/paragraph-properties':
     'bb85d487db02b8689e6bae143f4763ab7708df025154baccb56a22d389e0a9d7',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'headings/pagination-breaks':
-    '3da3202bcb2aa38e2ead4e29f1f458673d1f32e2db611e9dc7017af225fd9496',
+    'eb177416512d4bc6d185d97281e4462332e012c12fc730cfbdfed3300116a54e',
   'headings/proofing':
     '49f6559a7b71c595e9d0596aa31437bd24f7d8b2c68e7cedbed9e8eb8c54f1e1',
   'headings/numbering-nested-levels':
@@ -584,8 +587,9 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '5f0ecf3698db0dccf3b15bc343b195ddb4cfd83ba96e54879b71453f97fb5bed',
   'theme/no-proof-words':
     'ab59514ce2bb03301afe7c0277f47c15bf8f65e87d14533c8aa6c43febee30d2',
+  // Moved: a heading or paragraph pageBreak is w:pageBreakBefore, not a new section.
   'theme/example-practice-note':
-    '140a9dbc4ba7e81f8d24b78a96543e7e7b54f553be9eee81c7bed50e5ee421f0',
+    'bb93546047a9d2a1ba95d2550b61345cae77fe4757dab9baedbef06c5513818a',
   'theme/example-field-review':
     '774a98d86ad5f162a6ebfe458c1237a27f96ea128e5edb753191adc3121ba6d2',
   'chart/column-configured':

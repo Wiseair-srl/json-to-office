@@ -1449,10 +1449,23 @@ export class Decompiler {
     // A paragraph that only carries a picture or a break is that picture or
     // that break, not an empty line as well.
     const onlyObjects = !hasText && inline.objects.length > 0;
-    const onlyBreak =
+    const breakOnly =
       !hasText &&
       inline.objects.length === 0 &&
       (inline.breakBefore !== undefined || inline.breakAfter !== undefined);
+    // A body paragraph holding only a page break is Word's manual page break
+    // (Ctrl+Enter), and it is kept as one: an empty paragraph with
+    // `pageBreak`, which generation writes back the same way. Its empty mark
+    // is a line of its own, which a full page pushes onto a page of its own,
+    // and the paragraph after it is not at the top of a page, so it keeps
+    // its space before.
+    const manualBreak =
+      breakOnly &&
+      context === 'flow' &&
+      !heading &&
+      (inline.breakBefore ?? inline.breakAfter) === 'page';
+    const onlyBreak = breakOnly && !manualBreak;
+    if (manualBreak) props.pageBreak = true;
 
     if (inline.breakBefore && !onlyBreak) {
       if (context === 'flow') {
@@ -1561,7 +1574,7 @@ export class Decompiler {
     if (onlyBreak) {
       return { nodes, breakAfter: inline.breakBefore ?? inline.breakAfter };
     }
-    return { nodes, breakAfter: inline.breakAfter };
+    return { nodes, ...(manualBreak ? {} : { breakAfter: inline.breakAfter }) };
   }
 
   /* ---------------------------------------------------------------- *
