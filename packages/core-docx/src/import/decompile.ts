@@ -120,6 +120,22 @@ const hexProp = (hex: string): string => `#${hex.toUpperCase()}`;
 /** The bookmark the generator puts around an authored section. */
 const SECTION_BOOKMARK = /^_Section_\d+$/;
 
+/** The font keys a table cell's schema accepts (colour is a cell prop). */
+const CELL_FONT_KEYS = new Set([
+  'family',
+  'size',
+  'bold',
+  'italic',
+  'underline',
+  'lineSpacing',
+]);
+/** What a table cell loses for each font key it cannot state. */
+const CELL_FONT_LOSS: Record<string, string> = {
+  characterSpacing: 'letter spacing in a table cell',
+  case: 'capitals in a table cell',
+  scale: 'character scale in a table cell',
+};
+
 const IMAGE_MEDIA_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -1829,9 +1845,33 @@ export class Decompiler {
       right: side('right'),
     };
     const margins = cell?.margins ?? table.cellMargins;
-    const font: Record<string, any> = { ...shared.props.font };
-    delete font.color;
-    const line = lineSpacingProp(truth.spacing);
+    // A cell's font takes fewer keys than a paragraph's: colour is a prop of
+    // the cell, and spacing, case and scale have nowhere to go.
+    const font: Record<string, any> = {};
+    for (const [key, value] of Object.entries(shared.props.font ?? {})) {
+      if (key === 'color') continue;
+      if (CELL_FONT_KEYS.has(key)) font[key] = value;
+      else this.lose('run-formatting', pointer, CELL_FONT_LOSS[key] ?? key);
+    }
+    // One line spacing serves every paragraph the cell joins. Where they
+    // state different fixed heights, the tallest clips none of them.
+    const lines = paragraphs
+      .filter((_, index) => texts[index])
+      .map((paragraph) =>
+        lineSpacingProp(
+          mergeParagraphFormatting(
+            this.source.paragraph(paragraph.styleId).paragraph,
+            paragraph.formatting
+          ).spacing
+        )
+      );
+    let line = lineSpacingProp(truth.spacing);
+    if (line?.type === 'exactly' || line?.type === 'atLeast') {
+      for (const other of lines) {
+        if (other?.type === line.type && (other.value ?? 0) > (line.value ?? 0))
+          line = other;
+      }
+    }
     if (line) font.lineSpacing = line;
 
     if (text && image) this.lose('inline-object', pointer);
@@ -2073,7 +2113,42 @@ export class Decompiler {
         ...(hasHeader && !table.rows[0].isHeader
           ? { repeatHeaderOnPageBreak: false }
           : {}),
+        ...this.tableKeeps(table),
       },
     };
+  }
+
+  /**
+   * Keep-with-next on a table's rows, as the generator writes it back:
+   * `keepInOnePage` on every row but the last, `keepNext` on the last. A row
+   * keeps with the next when every paragraph in it does, which is how Word
+   * holds a table on one page.
+   */
+  private tableKeeps(table: DocxIrTable): Record<string, boolean> {
+    const keeps = (row: DocxIrTable['rows'][number]): boolean => {
+      const paragraphs = row.cells.flatMap((cell) =>
+        cell.children.filter(
+          (block): block is DocxIrParagraph => block.kind === 'paragraph'
+        )
+      );
+      return (
+        paragraphs.length > 0 &&
+        paragraphs.every(
+          (paragraph) =>
+            mergeParagraphFormatting(
+              this.source.paragraph(paragraph.styleId).paragraph,
+              paragraph.formatting
+            ).keepNext === true
+        )
+      );
+    };
+    const rows = table.rows;
+    if (rows.length === 0) return {};
+    const out: Record<string, boolean> = {};
+    if (rows.length > 1 && rows.slice(0, -1).every(keeps)) {
+      out.keepInOnePage = true;
+    }
+    if (keeps(rows[rows.length - 1])) out.keepNext = true;
+    return out;
   }
 }
