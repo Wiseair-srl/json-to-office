@@ -234,3 +234,37 @@ describe("Word's compatibility mode", () => {
     ).toBeUndefined();
   });
 });
+
+describe('rows kept with the next one by one', () => {
+  it('come back row by row when the whole table is not kept', async () => {
+    const source = await generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [
+        {
+          name: 'section',
+          children: [
+            {
+              name: 'table',
+              props: {
+                columns: [
+                  {
+                    header: { content: 'Head' },
+                    cells: ['a', 'b', 'c', 'd'].map((content) => ({ content })),
+                  },
+                ],
+                rows: [{ keepNext: true }, { keepNext: true }, {}, {}],
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+    const imported = await importDocx(source);
+    const table = flow(imported).find((n) => n.name === 'table')!;
+    expect(table.props.keepInOnePage).toBeUndefined();
+    expect(
+      table.props.rows.map((row: Record<string, unknown>) => row.keepNext)
+    ).toEqual([true, true, undefined, undefined]);
+  });
+});
