@@ -278,7 +278,7 @@ describe('Layout PageBreak', () => {
       expect(groups[0].components).toHaveLength(2);
     });
 
-    it('should create page break when pageBreak: true', () => {
+    it('keeps a heading with pageBreak: true in its section', () => {
       const components: ComponentDefinition[] = [
         {
           name: 'paragraph',
@@ -294,11 +294,12 @@ describe('Layout PageBreak', () => {
         },
       ];
 
+      // The heading breaks the page itself (w:pageBreakBefore): no new section.
       const groups = analyzeLayoutGroups(components);
 
-      expect(groups).toHaveLength(2);
+      expect(groups).toHaveLength(1);
       expect(groups[0].breakBefore).toBe(false);
-      expect(groups[1].breakBefore).toBe(true);
+      expect(groups[0].components).toHaveLength(2);
     });
   });
 });
