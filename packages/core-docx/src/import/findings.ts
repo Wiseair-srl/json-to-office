@@ -64,6 +64,10 @@ const DECISIONS = {
   'unknown-element': ['drop', 'Element the importer does not know'],
 
   // IR constructs the authoring schema has no prop for.
+  'contained-break': [
+    'drop',
+    'Page or column break inside a text box, header or footer',
+  ],
   'paragraph-border': [
     'drop',
     'Paragraph border the component has no prop for',

@@ -4,7 +4,7 @@
  * JSON a file was generated from, and measuring two files against each other.
  */
 import { Command } from 'commander';
-import { readFileSync, realpathSync, writeFileSync } from 'fs';
+import { readFileSync, realpathSync, statSync, writeFileSync } from 'fs';
 import { basename, dirname, extname, join, resolve } from 'path';
 import chalk from 'chalk';
 import {
@@ -41,21 +41,62 @@ function readJson(label: string, filePath: string): unknown {
   }
 }
 
+/** Swap the case of every letter, so a lookup can tell whether case matters. */
+function swapCase(text: string): string {
+  return text.replace(/[a-zA-Z]/g, (c) =>
+    c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()
+  );
+}
+
+function sameFile(a: string, b: string): boolean {
+  try {
+    const x = statSync(a);
+    const y = statSync(b);
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * A path as the file system sees it: symlinks followed, and for a file that
- * does not exist yet, through its directory.
+ * Whether names in an existing directory are matched without regard to case:
+ * the directory is reachable under a case-swapped spelling of its own name.
+ * A path with no letters to swap gives no evidence, and counts as
+ * case-sensitive.
  */
-function canonicalPath(filePath: string): string {
+function caseInsensitiveDir(directory: string): boolean {
+  const name = basename(directory);
+  const probe = /[a-zA-Z]/.test(name)
+    ? join(dirname(directory), swapCase(name))
+    : swapCase(directory);
+  return probe !== directory && sameFile(directory, probe);
+}
+
+/**
+ * What identifies the file a path names. An existing file is its device and
+ * inode, so symlinks and hard links to it compare equal. A file that does not
+ * exist yet is its path through its directory's real path, case-folded where
+ * that directory ignores case.
+ */
+function fileKey(filePath: string): string {
   const absolute = resolve(process.cwd(), filePath);
   try {
-    return realpathSync.native(absolute);
+    const stats = statSync(absolute);
+    return `inode:${stats.dev}:${stats.ino}`;
   } catch {
-    try {
-      return join(realpathSync.native(dirname(absolute)), basename(absolute));
-    } catch {
-      return absolute;
-    }
+    // Not there yet: fall through to the path.
   }
+  let directory: string;
+  try {
+    directory = realpathSync.native(dirname(absolute));
+  } catch {
+    return `path:${absolute}`;
+  }
+  const name = basename(absolute);
+  return `path:${join(
+    directory,
+    caseInsensitiveDir(directory) ? name.toLowerCase() : name
+  )}`;
 }
 
 /**
@@ -70,12 +111,12 @@ export function assertDistinctPaths(
   const taken = new Map<string, string>();
   for (const { label, path } of inputs) {
     if (path === undefined) continue;
-    const key = canonicalPath(path);
+    const key = fileKey(path);
     if (!taken.has(key)) taken.set(key, label);
   }
   for (const { label, path } of outputs) {
     if (path === undefined) continue;
-    const key = canonicalPath(path);
+    const key = fileKey(path);
     const other = taken.get(key);
     if (other !== undefined) {
       throw new Error(

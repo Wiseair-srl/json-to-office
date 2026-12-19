@@ -116,10 +116,14 @@ describe('proposeCorrections, review regressions', () => {
     );
     // Word puts a paragraph after the one holding the section break in the
     // next section: either way the patch must not cross a section.
-    for (const patch of result.patches) {
-      expect(patch.op).toBe('add');
-      expect(patch.path).toMatch(/^\/children\/1\/children\/0$/);
-    }
+    expect(result.patches).toEqual([
+      expect.objectContaining({
+        op: 'add',
+        path: '/children/1/children/0',
+        after: 'New',
+      }),
+    ]);
+    expect(result.unapplied).toEqual([]);
   });
 
   it('reports a replaced image instead of dropping it', async () => {
@@ -162,6 +166,164 @@ describe('proposeCorrections, review regressions', () => {
     );
     expect(result.patches).toEqual([]);
     expect(result.unapplied).toEqual([]);
+  });
+
+  it('places an item inserted before the first of a list in that list, not the one before', async () => {
+    const source = doc([
+      { name: 'list', props: { format: 'decimal', items: ['Alpha'] } },
+      { name: 'list', props: { format: 'bullet', items: ['Beta'] } },
+    ]);
+    const result = await proposeCorrections(
+      source,
+      await edit(source, (_, xml) => {
+        // A copy of Beta's paragraph, numbering included, renamed Gamma.
+        const at = xml.indexOf('>Beta<');
+        const open = Math.max(
+          xml.lastIndexOf('<w:p>', at),
+          xml.lastIndexOf('<w:p ', at)
+        );
+        const close = xml.indexOf('</w:p>', at) + 6;
+        const copy = xml.slice(open, close).replace('>Beta<', '>Gamma<');
+        return xml.slice(0, open) + copy + xml.slice(open);
+      })
+    );
+    expect(result.patches).toEqual([
+      expect.objectContaining({
+        op: 'add',
+        path: '/children/0/children/1/props/items/0',
+        after: 'Gamma',
+      }),
+    ]);
+    const applied = applyCorrections(source, result.patches) as any;
+    expect(applied.children[0].children[0].props.items).toEqual(['Alpha']);
+    expect(applied.children[0].children[1].props.items).toEqual([
+      'Gamma',
+      'Beta',
+    ]);
+  });
+
+  it('keeps review confidence when one of two cells that read the same is gone', async () => {
+    const source = doc([
+      {
+        name: 'table',
+        props: {
+          columns: [
+            {
+              header: { content: 'Name' },
+              cells: [{ content: 'Beta' }, { content: 'Beta' }],
+            },
+          ],
+        },
+      },
+    ]);
+    const result = await proposeCorrections(
+      source,
+      await edit(source, (_, xml) => {
+        // The first row that holds Beta, gone with its cell.
+        const at = xml.indexOf('>Beta<');
+        const open = Math.max(
+          xml.lastIndexOf('<w:tr>', at),
+          xml.lastIndexOf('<w:tr ', at)
+        );
+        const close = xml.indexOf('</w:tr>', at) + '</w:tr>'.length;
+        return xml.slice(0, open) + xml.slice(close);
+      })
+    );
+    expect(result.patches).toEqual([
+      expect.objectContaining({
+        op: 'replace',
+        before: 'Beta',
+        after: '',
+        confidence: 'review',
+      }),
+    ]);
+  });
+
+  it('reports an edited footnote instead of dropping it', async () => {
+    const source = doc([
+      paragraph('Claim[^a].', {
+        footnotes: [{ id: 'a', text: 'The original source.' }],
+      }),
+    ]);
+    const result = await proposeCorrections(
+      source,
+      await edit(source, (zip) => {
+        const notes = zip.readAsText('word/footnotes.xml');
+        const next = notes.replace('original source', 'revised source');
+        if (next === notes) throw new Error('No note to edit');
+        zip.updateFile('word/footnotes.xml', Buffer.from(next));
+      })
+    );
+    expect(result.patches).toEqual([]);
+    expect(result.unapplied).toEqual([
+      expect.objectContaining({
+        kind: 'changed',
+        before: expect.stringContaining('The original source.'),
+        after: expect.stringContaining('The revised source.'),
+        reason: expect.stringMatching(/footnote/i),
+        near: '/children/0/children/0',
+      }),
+    ]);
+  });
+
+  it('reports an image added to a footnote', async () => {
+    const source = doc([
+      paragraph('Claim[^a].', {
+        footnotes: [{ id: 'a', text: 'See the figure.' }],
+      }),
+      { name: 'image', props: { base64: PNG_4X2 } },
+    ]);
+    const result = await proposeCorrections(
+      source,
+      await edit(source, (zip, xml) => {
+        // The body's picture, drawn a second time inside the note.
+        const drawing = /<w:drawing>.*?<\/w:drawing>/s.exec(xml)?.[0];
+        const embed = drawing && /r:embed="([^"]+)"/.exec(drawing)?.[1];
+        if (!drawing || !embed) throw new Error('No picture in the body');
+        const rels = zip.readAsText('word/_rels/document.xml.rels');
+        const target =
+          new RegExp(`Id="${embed}"[^>]*Target="([^"]+)"`).exec(rels)?.[1] ??
+          new RegExp(`Target="([^"]+)"[^>]*Id="${embed}"`).exec(rels)?.[1];
+        if (!target) throw new Error('No relationship for the picture');
+        const notesRels = 'word/_rels/footnotes.xml.rels';
+        const existing =
+          zip.getEntry(notesRels) !== null
+            ? zip.readAsText(notesRels)
+            : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+        const rel = `<Relationship Id="rIdNoteImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${target}"/>`;
+        // The part may be written empty, as one self-closing element.
+        const nextRels = existing.includes('</Relationships>')
+          ? existing.replace('</Relationships>', `${rel}</Relationships>`)
+          : existing.replace(
+              /<Relationships([^>]*)\/>/,
+              `<Relationships$1>${rel}</Relationships>`
+            );
+        if (zip.getEntry(notesRels)) {
+          zip.updateFile(notesRels, Buffer.from(nextRels));
+        } else zip.addFile(notesRels, Buffer.from(nextRels));
+        const notes = zip.readAsText('word/footnotes.xml');
+        const at = notes.indexOf('See the figure.');
+        const close = notes.indexOf('</w:p>', at);
+        const picture = drawing.replace(
+          `r:embed="${embed}"`,
+          'r:embed="rIdNoteImage"'
+        );
+        zip.updateFile(
+          'word/footnotes.xml',
+          Buffer.from(
+            `${notes.slice(0, close)}<w:r>${picture}</w:r>${notes.slice(close)}`
+          )
+        );
+      })
+    );
+    expect(result.patches).toEqual([]);
+    expect(result.unapplied).toEqual([
+      expect.objectContaining({
+        kind: 'inserted',
+        reason: expect.stringMatching(/image/i),
+        near: '/children/0/children/0',
+      }),
+    ]);
   });
 
   it('does not give generated text the source of authored text that reads the same', async () => {

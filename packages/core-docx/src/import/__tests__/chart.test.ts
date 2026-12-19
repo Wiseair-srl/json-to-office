@@ -44,6 +44,20 @@ describe('readChart cached points', () => {
     expect(line(cache(pt(0, '1') + pt(2, '3'), 3))).toBeUndefined();
     expect(line(cache(pt(0, '1') + pt(1, '') + pt(2, '3'), 3))).toBeUndefined();
   });
+
+  it('keeps a gap in the category cache blank, not numbered', () => {
+    const labelled = (categories: string): ReturnType<typeof readChart> =>
+      readChart(
+        parseXml(
+          `<c:chartSpace xmlns:c="${C}"><c:chart><c:plotArea><c:lineChart><c:ser>${categories}<c:val>${cache(pt(0, '1') + pt(1, '2') + pt(2, '3'), 3)}</c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`
+        ),
+        size
+      );
+    const gap = `<c:cat><c:strRef><c:strCache><c:ptCount val="3"/>${pt(0, 'A')}${pt(2, 'C')}</c:strCache></c:strRef></c:cat>`;
+    expect(labelled(gap)?.series[0].labels).toEqual(['A', '', 'C']);
+    // Numbered labels are only for a series with no category cache at all.
+    expect(labelled('')?.series[0].labels).toEqual(['1', '2', '3']);
+  });
 });
 
 describe('readChart what the IR cannot hold', () => {

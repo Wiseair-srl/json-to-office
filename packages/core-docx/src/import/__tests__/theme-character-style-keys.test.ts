@@ -55,9 +55,22 @@ describe('character style theme keys', () => {
     const keys = Object.keys(characterStyles!);
     expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(2);
-    const names = keys.map((key) => characterStyles![key].name);
-    const text = JSON.stringify(imported.document);
-    for (const key of keys) expect(text).toContain(`.${key}`);
-    expect(names).toEqual(expect.arrayContaining(['A.B name', 'AB name']));
+    const keyOf = (name: string): string => {
+      const key = keys.find((entry) => characterStyles![entry].name === name);
+      expect(key).toBeDefined();
+      return key!;
+    };
+    const red = keyOf('A.B name');
+    const blue = keyOf('AB name');
+    expect(red).not.toBe(blue);
+    expect(characterStyles![red].color).toBe('#FF0000');
+    expect(characterStyles![blue].color).toBe('#0000FF');
+    // Each run names its own style's key, exactly.
+    const paragraph = (
+      imported.document as unknown as {
+        children: Array<{ props: { text: string } }>;
+      }
+    ).children[0];
+    expect(paragraph.props.text).toBe(`[red ]{.${red}}[blue]{.${blue}}`);
   });
 });
