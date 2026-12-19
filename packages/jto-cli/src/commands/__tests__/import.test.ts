@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Command } from 'commander';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerCoreCommands } from '../../cli-register';
@@ -87,6 +93,68 @@ describe('import and corrections destinations', () => {
       )
     ).toThrow(/--apply path is the same file as the source document/);
   });
+
+  it('refuses a destination that is a hard link to an input', () => {
+    const hard = join(dir, 'proposals.json');
+    const source = join(dir, 'source.json');
+    writeFileSync(source, '{}');
+    linkSync(source, hard);
+    expect(() =>
+      assertDistinctPaths(
+        [{ label: 'source document', path: source }],
+        [{ label: 'output', path: hard }]
+      )
+    ).toThrow(/output path is the same file as the source document/);
+  });
+
+  it('refuses two existing destinations hard-linked to each other', () => {
+    const first = join(dir, 'first.json');
+    const second = join(dir, 'second.json');
+    writeFileSync(first, '{}');
+    linkSync(first, second);
+    expect(() =>
+      assertDistinctPaths(
+        [{ label: 'Word document', path: input }],
+        [
+          { label: 'output document', path: first },
+          { label: 'theme', path: second },
+        ]
+      )
+    ).toThrow(/theme path is the same file as the output document/);
+  });
+
+  // Whether the temp directory ignores case decides which way the check goes.
+  const caseInsensitive = existsSync(join(dir, 'IN.DOCX'));
+
+  it.runIf(caseInsensitive)(
+    'refuses new destinations differing only in case where case is ignored',
+    () => {
+      expect(() =>
+        assertDistinctPaths(
+          [{ label: 'Word document', path: input }],
+          [
+            { label: 'output document', path: join(dir, 'result.json') },
+            { label: 'theme', path: join(dir, 'RESULT.json') },
+          ]
+        )
+      ).toThrow(/theme path is the same file as the output document/);
+    }
+  );
+
+  it.runIf(!caseInsensitive)(
+    'accepts new destinations differing only in case where case matters',
+    () => {
+      expect(() =>
+        assertDistinctPaths(
+          [{ label: 'Word document', path: input }],
+          [
+            { label: 'output document', path: join(dir, 'result.json') },
+            { label: 'theme', path: join(dir, 'RESULT.json') },
+          ]
+        )
+      ).not.toThrow();
+    }
+  );
 });
 
 describe('docx compare package policy', () => {

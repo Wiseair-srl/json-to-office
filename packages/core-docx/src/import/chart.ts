@@ -135,8 +135,12 @@ export function readChart(
     const name = points(child(ser, 'c:tx'))?.[0];
     series.push({
       ...(name ? { name } : {}),
-      // A series is whole by the time it is IR: one label per value.
-      labels: values.map((_, index) => labels[index] ?? String(index + 1)),
+      // A series is whole by the time it is IR: one label per value. Only a
+      // series with no category cache is numbered; a slot its cache leaves
+      // empty stays a blank category, as Word draws it.
+      labels: values.map((_, index) =>
+        labels.length === 0 ? String(index + 1) : labels[index] ?? ''
+      ),
       values,
     });
     const own = fillColor(child(ser, 'c:spPr'));

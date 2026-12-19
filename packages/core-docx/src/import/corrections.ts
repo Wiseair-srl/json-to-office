@@ -403,8 +403,8 @@ function getPointer(root: unknown, pointer: string): unknown {
   return current;
 }
 
-/** Every text paragraph of an IR, in document order, by id. */
-function paragraphsOf(ir: DocxIR): DocxIrParagraph[] {
+/** Every text paragraph of some blocks in order, tables and text boxes too. */
+function paragraphsIn(blocks: readonly DocxIrBlock[]): DocxIrParagraph[] {
   const out: DocxIrParagraph[] = [];
   const inline = (nodes: readonly DocxIrInline[]): void => {
     for (const node of nodes) {
@@ -426,13 +426,72 @@ function paragraphsOf(ir: DocxIR): DocxIrParagraph[] {
       }
     }
   };
+  visit(blocks);
+  return out;
+}
+
+/**
+ * Every text paragraph of an IR, in document order, by id. Footnotes and
+ * endnotes are left out: they are not blocks of the imported document, so
+ * nothing is aligned or located by them (see `notesOf`).
+ */
+function paragraphsOf(ir: DocxIR): DocxIrParagraph[] {
+  const out: DocxIrParagraph[] = [];
   for (const section of ir.sections) {
     for (const set of [section.headers, section.footers]) {
       for (const part of [set?.default, set?.first, set?.even]) {
-        if (part) visit(part.children);
+        if (part) out.push(...paragraphsIn(part.children));
       }
     }
-    visit(section.children);
+    out.push(...paragraphsIn(section.children));
+  }
+  return out;
+}
+
+interface NoteUse {
+  /** What the note is matched by: its plain text. */
+  key: string;
+  label: string;
+  /** The paragraph that refers to the note, to find its place. */
+  hostId?: string;
+  paragraphs: DocxIrParagraph[];
+}
+
+/**
+ * Every footnote and endnote of an IR in the order the text refers to them,
+ * each with the paragraph that refers to it.
+ */
+function notesOf(ir: DocxIR): NoteUse[] {
+  const out: NoteUse[] = [];
+  const seen = new Set<string>();
+  const visit = (nodes: readonly DocxIrInline[], hostId: string): void => {
+    for (const node of nodes) {
+      if (node.kind === 'noteReference') {
+        const key = `${node.noteKind}:${node.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const note = (
+          node.noteKind === 'footnote' ? ir.footnotes : ir.endnotes
+        ).find((entry) => entry.id === node.id);
+        if (!note) continue;
+        const paragraphs = paragraphsIn(note.children);
+        const text = normalize(
+          paragraphs.map((p) => plainText(p.children)).join('\n')
+        );
+        out.push({
+          key: text,
+          label: `[${node.noteKind}: ${text}]`,
+          hostId,
+          paragraphs,
+        });
+      } else if (node.kind === 'hyperlink') visit(node.children, hostId);
+      else if (node.kind === 'revision' && node.type !== 'delete') {
+        visit(node.children, hostId);
+      }
+    }
+  };
+  for (const paragraph of paragraphsOf(ir)) {
+    visit(paragraph.children, paragraph.id);
   }
   return out;
 }
@@ -723,6 +782,9 @@ const GENERATED =
 const IMAGE =
   'An image was replaced, added or removed. Images are not traced back to the source, so the change has to be made there by hand.';
 
+const NOTE =
+  'A footnote or endnote was changed, added or removed. Note text is not traced back to the source, so the change has to be made there by hand.';
+
 interface ImageUse {
   /** What the image is matched by: its content hash. */
   key: string;
@@ -767,6 +829,12 @@ function imagesOf(ir: DocxIR): ImageUse[] {
   };
   for (const paragraph of paragraphsOf(ir)) {
     visit(paragraph.children, paragraph.id);
+  }
+  // A picture in a note is placed by the paragraph that refers to the note.
+  for (const note of notesOf(ir)) {
+    for (const paragraph of note.paragraphs) {
+      visit(paragraph.children, note.hostId ?? paragraph.id);
+    }
   }
   return out;
 }
@@ -881,12 +949,12 @@ export async function proposeCorrections(
     index: number,
     step: -1 | 1,
     section: number
-  ): Block | undefined => {
+  ): { a: Block; b: Block } | undefined => {
     for (let at = index + step; at >= 0 && at < aligned.length; at += step) {
       const { a, b } = aligned[at];
       if (!b) continue;
       if (sectionOf(b.pointer) !== section) return undefined;
-      if (a?.source) return a;
+      if (a?.source) return { a, b };
     }
     return undefined;
   };
@@ -963,7 +1031,7 @@ export async function proposeCorrections(
           before: authored,
           after: '',
           changes: [{ type: 'delete', text: authored }],
-          confidence: 'exact',
+          confidence: certainty,
         });
       }
       return;
@@ -977,7 +1045,8 @@ export async function proposeCorrections(
       section === undefined ? undefined : anchorIn(index, -1, section);
     const next =
       section === undefined ? undefined : anchorIn(index, 1, section);
-    const neighbour = previous ?? next ?? anchor(index, -1) ?? anchor(index, 1);
+    const neighbour =
+      previous?.a ?? next?.a ?? anchor(index, -1) ?? anchor(index, 1);
     const inList = /\/props\/items\/\d+/.test(b.textPointer);
     const flowNode = b.node?.name === 'paragraph' || b.node?.name === 'heading';
     const place = (
@@ -1001,8 +1070,16 @@ export async function proposeCorrections(
       }
       return undefined;
     };
-    const target =
-      (previous && place(previous, true)) ?? (next && place(next, false));
+    // A list item goes next to a neighbour only in the list it is in: the
+    // list before it may be another one, numbered differently.
+    const at = (
+      entry: { a: Block; b: Block } | undefined,
+      after: boolean
+    ): { path: string; component: string } | undefined =>
+      entry && (!inList || entry.b.pointer === b.pointer)
+        ? place(entry.a, after)
+        : undefined;
+    const target = at(previous, true) ?? at(next, false);
     if (!target) {
       unapplied.push({
         kind: 'inserted',
@@ -1117,6 +1194,39 @@ export async function proposeCorrections(
       ...(before ? { before: before.label } : {}),
       ...(after ? { after: after.label } : {}),
       reason: IMAGE,
+      ...(near ? { near } : {}),
+    });
+  }
+
+  // Footnotes and endnotes: the importer keeps their text in a prop of the
+  // paragraph that refers to them, renumbered, with no origin of its own, so
+  // an edit there is reported rather than proposed.
+  const notesA = notesOf(parsedA.ir);
+  const notesB = notesOf(parsedB.ir);
+  const keptNotesA = new Set<number>();
+  const keptNotesB = new Set<number>();
+  for (const [i, j] of matchSequences(
+    notesA.map((note) => note.key),
+    notesB.map((note) => note.key)
+  )) {
+    keptNotesA.add(i);
+    keptNotesB.add(j);
+  }
+  const goneNotes = notesA.filter((_, index) => !keptNotesA.has(index));
+  const newNotes = notesB.filter((_, index) => !keptNotesB.has(index));
+  for (let at = 0; at < Math.max(goneNotes.length, newNotes.length); at += 1) {
+    const before = goneNotes[at];
+    const after = newNotes[at];
+    const near = after?.hostId
+      ? nearB(after.hostId)
+      : before?.hostId
+        ? nearA(before.hostId)
+        : undefined;
+    unapplied.push({
+      kind: before && after ? 'changed' : after ? 'inserted' : 'deleted',
+      ...(before ? { before: before.label } : {}),
+      ...(after ? { after: after.label } : {}),
+      reason: NOTE,
       ...(near ? { near } : {}),
     });
   }

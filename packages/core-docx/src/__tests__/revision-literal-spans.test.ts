@@ -32,6 +32,8 @@ describe('revision segments keep spans literal', () => {
     const zip = await JSZip.loadAsync(buf);
     const xml = await zip.file('word/document.xml')!.async('string');
     expect(xml).toContain('[x]{.warning}');
-    expect(xml).toMatch(/PAGE/);
+    // `{PAGE}` became a PAGE field, not literal text.
+    expect(xml).toMatch(/<w:instrText[^>]*>\s*PAGE\s*<\/w:instrText>/);
+    expect(xml).not.toContain('{PAGE}');
   });
 });

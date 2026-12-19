@@ -627,6 +627,24 @@ export class Decompiler {
   ): ImportedNode[] {
     const out: ImportedNode[] = [];
     const at = (): string => `${pointer}/${start + out.length}`;
+    // A break belongs to the container it is in. A text box or a header has
+    // no page or column of its own to end, so a break in one is recorded as
+    // lost rather than handed to the flow the container sits in.
+    const outer = this.pendingBreak;
+    if (context !== 'flow') this.pendingBreak = undefined;
+    const settleForeign = (where: string): void => {
+      if (context === 'flow' || !this.pendingBreak) return;
+      this.lose(
+        'contained-break',
+        where,
+        `${this.pendingBreak} break inside a ${
+          context === 'box' ? 'text box' : 'header or footer'
+        }`
+      );
+      this.pendingBreak = undefined;
+    };
+    /** Whether a block of this container owes the pending break. */
+    let owned = false;
     /** Origins recorded since the block being converted started. */
     let mark = this.origins.length;
     /** Put a break owed by an earlier block in its own empty paragraph. */
@@ -743,20 +761,36 @@ export class Decompiler {
         }
         index -= 1;
         placeholder();
-        const list = this.list(items, reference, at());
+        const where = at();
+        const list = this.list(items, reference, where);
         for (const node of list.nodes) push(node);
         // A break inside the list takes effect after it, not before.
-        if (list.breakAfter) this.pendingBreak = list.breakAfter;
+        if (list.breakAfter) {
+          this.pendingBreak = list.breakAfter;
+          owned = true;
+        }
+        settleForeign(where);
         continue;
       }
 
-      const paragraph = this.paragraph(block, target, at(), context);
+      const where = at();
+      const paragraph = this.paragraph(block, target, where, context);
       for (const node of paragraph.nodes) push(node);
       // A break the paragraph ends with starts the block after it.
-      if (paragraph.breakAfter) this.pendingBreak = paragraph.breakAfter;
+      if (paragraph.breakAfter) {
+        this.pendingBreak = paragraph.breakAfter;
+        owned = true;
+      }
+      settleForeign(where);
     }
-    if (this.pendingBreak && context === 'flow' && out.length > 0) {
-      // A break with nothing after it in this container still ends the page.
+    if (context !== 'flow') {
+      this.pendingBreak = outer;
+      return out;
+    }
+    // A break with nothing after it in this container still ends the page.
+    // One handed in by the caller, such as a layout section's, only goes
+    // on a node of this container: on its own it would add an empty page.
+    if (this.pendingBreak && (out.length > 0 || owned)) {
       const prop = this.pendingBreak === 'page' ? 'pageBreak' : 'columnBreak';
       out.push({ name: 'paragraph', props: { text: '', [prop]: true } });
       this.pendingBreak = undefined;
