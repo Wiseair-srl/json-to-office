@@ -88,6 +88,29 @@ describe('/api/docx/import', () => {
     expect(text).toContain('data:image/png;base64,');
   });
 
+  it('accepts a Word file past the 10 MB upload cap', async () => {
+    // A picture that does not compress: a real PNG with 12 MB of random bytes
+    // after its end, which readers ignore and the archive cannot shrink.
+    const png = Buffer.from(PNG.split(',')[1], 'base64');
+    const padding = new Uint8Array(12 * 1024 * 1024);
+    for (let i = 0; i < padding.length; i += 65536) {
+      crypto.getRandomValues(padding.subarray(i, i + 65536));
+    }
+    const big = await docxOf([
+      {
+        name: 'image',
+        props: {
+          base64: `data:image/png;base64,${Buffer.concat([png, padding]).toString('base64')}`,
+          width: 10,
+          height: 10,
+        },
+      },
+    ]);
+    expect(big.byteLength).toBeGreaterThan(10 * 1024 * 1024);
+    const res = await upload(app, { bytes: big, name: 'photos.docx' });
+    expect(res.status).toBe(200);
+  }, 60_000);
+
   it('rejects a request with no file', async () => {
     const res = await upload(app, undefined, { themeName: 'x' });
     expect(res.status).toBe(400);

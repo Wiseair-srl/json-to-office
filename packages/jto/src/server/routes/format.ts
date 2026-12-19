@@ -423,7 +423,7 @@ export function createFormatRouter(adapter: FormatAdapter) {
       '/import',
       bodyLimit({
         // Multipart framing adds a small amount around the configured file cap.
-        maxSize: config.requestLimits.maxFileSize + 64 * 1024,
+        maxSize: config.requestLimits.maxImportFileSize + 64 * 1024,
         onError: () => {
           throw new HTTPException(413, { message: 'Request body too large' });
         },
@@ -445,9 +445,9 @@ export function createFormatRouter(adapter: FormatAdapter) {
         if (file.size === 0) {
           throw new HTTPException(400, { message: 'DOCX file is empty' });
         }
-        if (file.size > config.requestLimits.maxFileSize) {
+        if (file.size > config.requestLimits.maxImportFileSize) {
           throw new HTTPException(413, {
-            message: `File exceeds ${config.requestLimits.maxFileSize} bytes`,
+            message: `File exceeds ${config.requestLimits.maxImportFileSize} bytes`,
           });
         }
         if (!(file.name || '').toLowerCase().endsWith('.docx')) {
@@ -470,7 +470,7 @@ export function createFormatRouter(adapter: FormatAdapter) {
           const bytes = new Uint8Array(await file.arrayBuffer());
           const { document, theme, report } = await importDocx(bytes, {
             ...(themeName ? { themeName } : {}),
-            limits: { maxArchiveBytes: config.requestLimits.maxFileSize },
+            limits: { maxArchiveBytes: config.requestLimits.maxImportFileSize },
           });
           return c.json({
             success: true,
@@ -617,10 +617,11 @@ export function createFormatRouter(adapter: FormatAdapter) {
   router.post(
     '/preview/libreoffice-from-json',
     bodyLimit({
-      // Doc JSON + custom themes. 16 MB accommodates real-world docs that
-      // inline base64 image assets (logos, screenshots, chart images); the
-      // earlier 2 MB cap rejected legitimate payloads with 413.
-      maxSize: 16 * 1024 * 1024,
+      // Doc JSON + custom themes, up to the process-wide body cap. Documents
+      // inline their pictures as base64: an imported Word report of photographs
+      // is past 20 MB of JSON, and the earlier 2 MB and 16 MB caps rejected
+      // such payloads with 413.
+      maxSize: config.requestLimits.maxBodySize,
       onError: () => {
         throw new HTTPException(413, { message: 'Request body too large' });
       },
