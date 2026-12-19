@@ -268,3 +268,65 @@ describe('rows kept with the next one by one', () => {
     ).toEqual([true, true, undefined, undefined]);
   });
 });
+
+describe('lists', () => {
+  const listDocument = (props: Record<string, unknown>) =>
+    generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [
+        {
+          name: 'section',
+          children: [
+            {
+              name: 'list',
+              props: { items: ['One', 'Two', 'Three'], ...props },
+            },
+          ],
+        },
+      ],
+    } as never);
+  const items = (xml: string) =>
+    xml.match(/<w:p>(?:(?!<\/w:p>).)*?<w:numPr>(?:(?!<\/w:p>).)*?<\/w:p>/gs) ??
+    [];
+
+  it('writes the list font line spacing on every item', async () => {
+    const zip = new AdmZip(
+      await listDocument({
+        font: { lineSpacing: { type: 'exactly', value: 16.5 } },
+      })
+    );
+    const written = items(zip.readAsText('word/document.xml'));
+    expect(written).toHaveLength(3);
+    for (const item of written) {
+      expect(item).toMatch(/w:line="330"/);
+      expect(item).toMatch(/w:lineRule="exact"/);
+    }
+  });
+
+  it('gives a stated list font to the markers, through the mark', async () => {
+    const zip = new AdmZip(
+      await listDocument({ font: { family: 'Georgia', size: 9 } })
+    );
+    for (const item of items(zip.readAsText('word/document.xml'))) {
+      const mark = /<w:pPr>.*?<w:rPr>(.*?)<\/w:rPr>.*?<\/w:pPr>/s.exec(item);
+      expect(mark?.[1]).toContain('Georgia');
+      expect(mark?.[1]).toContain('<w:sz w:val="18"/>');
+    }
+  });
+
+  it('reads the gap between items as space after plus space before', async () => {
+    const imported = await importDocx(
+      await generated(
+        [{ name: 'list', props: { items: ['One', 'Two', 'Three'] } }],
+        (xml) =>
+          xml.replace(
+            /(<w:p><w:pPr>)((?:(?!<\/w:pPr>).)*?<w:numPr>)/gs,
+            '$1<w:spacing w:before="80" w:after="60"/>$2'
+          )
+      )
+    );
+    const list = flow(imported).find((n) => n.name === 'list')!;
+    expect(list.props.spacing).toMatchObject({ before: 4, after: 3, item: 7 });
+  });
+});
