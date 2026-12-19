@@ -206,6 +206,16 @@ export const STANDARD_COMPONENTS_REGISTRY: readonly StandardComponentDefinition[
         // checker — report malformed entries too.
         { path: ['header'], arity: 'component-array', reportStructure: true },
         { path: ['footer'], arity: 'component-array', reportStructure: true },
+        {
+          path: ['firstPageHeader'],
+          arity: 'component-array',
+          reportStructure: true,
+        },
+        {
+          path: ['firstPageFooter'],
+          arity: 'component-array',
+          reportStructure: true,
+        },
       ],
       hasChildren: true,
       allowedChildren: FLOW_CHILDREN,

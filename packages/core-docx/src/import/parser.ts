@@ -37,6 +37,7 @@ import {
   type DocxIrParagraph,
   type DocxIrParagraphStyle,
   type DocxIrResource,
+  type DocxIrParagraphFormatting,
   type DocxIrRunFormatting,
   type DocxIrSection,
   type DocxIrSectionProperties,
@@ -55,6 +56,7 @@ import {
   type ImportFinding,
 } from './findings';
 import { readChart } from './chart';
+import { mergeParagraphFormatting } from './styles';
 import { ommlToLatex } from './omml';
 import {
   DEFAULT_IMPORT_LIMITS,
@@ -90,12 +92,45 @@ export interface ParseDocxOptions {
 }
 
 /** A table style, kept beside the IR: the IR has no table styles. */
+interface TableLook {
+  firstRow: boolean;
+  lastRow: boolean;
+  firstColumn: boolean;
+  lastColumn: boolean;
+  noHBand: boolean;
+  noVBand: boolean;
+}
+
+/** What one conditional part of a table style gives its cells. */
+export interface TableStyleLayer {
+  paragraph?: DocxIrParagraphFormatting;
+  run?: DocxIrRunFormatting;
+  shading?: DocxIrShading;
+}
+
+/** The conditional parts applied here, later ones over earlier, as Word does. */
+const CONDITIONAL_ORDER = [
+  'band1Vert',
+  'band2Vert',
+  'band1Horz',
+  'band2Horz',
+  'firstCol',
+  'lastCol',
+  'firstRow',
+  'lastRow',
+] as const;
+
 export interface ImportedTableStyle {
   id: string;
   basedOn?: string;
   borders?: DocxIrBorders;
   cellMargins?: DocxIrCellMargins;
   shading?: DocxIrShading;
+  /** The paragraph and run formatting it gives the text in its cells. */
+  paragraph?: DocxIrParagraphFormatting;
+  run?: DocxIrRunFormatting;
+  /** `w:tblStylePr` by `w:type`: what a header row, a band and so on add. */
+  conditionals?: Record<string, TableStyleLayer>;
   /** Whether it carries `w:tblStylePr` conditional formatting. */
   conditional: boolean;
 }
@@ -416,9 +451,37 @@ class Parser {
           this.note('art-border', { detail: `table style ${id}` })
         );
         const shading = readShading(descend(style, 'w:tcPr', 'w:shd'));
+        const text = readParagraphProperties(child(style, 'w:pPr'), () =>
+          this.note('art-border', { detail: `table style ${id}` })
+        ).formatting;
+        const conditionals: Record<string, TableStyleLayer> = {};
+        for (const part of elements(style, 'w:tblStylePr')) {
+          const type = part.attrs['w:type'];
+          if (!type) continue;
+          const paragraph = readParagraphProperties(child(part, 'w:pPr'), () =>
+            this.note('art-border', { detail: `table style ${id}` })
+          ).formatting;
+          const partRun = readRunProperties(
+            child(part, 'w:rPr'),
+            this.fonts
+          ).formatting;
+          const partShading = readShading(descend(part, 'w:tcPr', 'w:shd'));
+          conditionals[type] = {
+            ...(paragraph && Object.keys(paragraph).length > 0
+              ? { paragraph }
+              : {}),
+            ...(partRun && Object.keys(partRun).length > 0
+              ? { run: partRun }
+              : {}),
+            ...(partShading ? { shading: partShading } : {}),
+          };
+        }
         this.tableStyles.set(id, {
           id,
           ...(based ? { basedOn: based } : {}),
+          ...(text && Object.keys(text).length > 0 ? { paragraph: text } : {}),
+          ...(run && Object.keys(run).length > 0 ? { run } : {}),
+          ...(Object.keys(conditionals).length > 0 ? { conditionals } : {}),
           ...(borders ? { borders } : {}),
           ...(margins ? { cellMargins: margins } : {}),
           ...(shading ? { shading } : {}),
@@ -1072,6 +1135,9 @@ class Parser {
       this.styleNumberingOf(styleId ?? this.defaultParagraphStyleId);
     const reference = numbering ? `num${numbering.numId}` : undefined;
     const mark = read.markProperties;
+    const markFormatting = mark
+      ? readRunProperties(mark, this.fonts).formatting
+      : undefined;
     const inserted = child(mark, 'w:ins');
     const deleted = child(mark, 'w:del');
     const revision = inserted ?? deleted;
@@ -1083,6 +1149,9 @@ class Parser {
       children: state.out,
       ...(styleId ? { styleId } : {}),
       ...(read.formatting ? { formatting: read.formatting } : {}),
+      ...(markFormatting && Object.keys(markFormatting).length > 0
+        ? { markFormatting }
+        : {}),
       ...(numbering
         ? numbering.numId === 0
           ? read.numbering
@@ -1933,6 +2002,128 @@ class Parser {
     return Object.keys(margins).length > 0 ? margins : undefined;
   }
 
+  /**
+   * The text formatting a table style gives its cells. In a table, Word puts
+   * the table style's paragraph and run properties over the default
+   * paragraph style's, under the paragraph's and run's own; a paragraph or a
+   * run with a style of its own keeps that style's.
+   */
+  private withTableStyleText(
+    rows: DocxIrTableRow[],
+    style: ImportedTableStyle,
+    look: TableLook
+  ): DocxIrTableRow[] {
+    const whole = style.conditionals?.wholeTable;
+    const base: TableStyleLayer = {
+      paragraph: mergeParagraphFormatting(
+        style.paragraph ?? {},
+        whole?.paragraph
+      ),
+      run: { ...style.run, ...whole?.run },
+      ...(whole?.shading ?? style.shading
+        ? { shading: whole?.shading ?? style.shading }
+        : {}),
+    };
+    const layerOf = (row: number, column: number, columns: number) => {
+      const types = new Set<string>();
+      const header = look.firstRow && row === 0;
+      const footer = look.lastRow && row === rows.length - 1 && rows.length > 1;
+      if (!look.noHBand && !header && !footer) {
+        const band = row - (look.firstRow ? 1 : 0);
+        types.add(band % 2 === 0 ? 'band1Horz' : 'band2Horz');
+      }
+      const first = look.firstColumn && column === 0;
+      const last = look.lastColumn && column === columns - 1 && columns > 1;
+      if (!look.noVBand && !first && !last) {
+        const band = column - (look.firstColumn ? 1 : 0);
+        types.add(band % 2 === 0 ? 'band1Vert' : 'band2Vert');
+      }
+      if (first) types.add('firstCol');
+      if (last) types.add('lastCol');
+      if (header) types.add('firstRow');
+      if (footer) types.add('lastRow');
+      let layer: TableStyleLayer = base;
+      for (const type of CONDITIONAL_ORDER) {
+        const part = types.has(type) ? style.conditionals?.[type] : undefined;
+        if (!part) continue;
+        layer = {
+          paragraph: mergeParagraphFormatting(
+            layer.paragraph ?? {},
+            part.paragraph
+          ),
+          run: { ...layer.run, ...part.run },
+          ...(part.shading ?? layer.shading
+            ? { shading: part.shading ?? layer.shading }
+            : {}),
+        };
+      }
+      return layer;
+    };
+    const inline =
+      (run: DocxIrRunFormatting) =>
+      (node: DocxIrInline): DocxIrInline => {
+        if (node.kind === 'text' && !node.styleId) {
+          return { ...node, formatting: { ...run, ...node.formatting } };
+        }
+        const children = (node as { children?: DocxIrInline[] }).children;
+        return Array.isArray(children)
+          ? ({ ...node, children: children.map(inline(run)) } as DocxIrInline)
+          : node;
+      };
+    const block =
+      (layer: TableStyleLayer) =>
+      (block: DocxIrBlock): DocxIrBlock => {
+        if (block.kind !== 'paragraph') return block;
+        if (block.styleId && block.styleId !== this.defaultParagraphStyleId) {
+          return block;
+        }
+        const run = layer.run ?? {};
+        return {
+          ...block,
+          formatting: mergeParagraphFormatting(
+            layer.paragraph ?? {},
+            block.formatting
+          ),
+          ...(Object.keys(run).length > 0
+            ? { markFormatting: { ...run, ...block.markFormatting } }
+            : {}),
+          children: block.children.map(inline(run)),
+        };
+      };
+    return rows.map((row, r) => ({
+      ...row,
+      cells: row.cells.map((cell, c) => {
+        const layer = layerOf(r, c, row.cells.length);
+        return {
+          ...cell,
+          ...(!cell.shading && layer.shading ? { shading: layer.shading } : {}),
+          children: cell.children.map(block(layer)),
+        };
+      }),
+    }));
+  }
+
+  /**
+   * Which conditional parts of its style a table turns on (`w:tblLook`),
+   * from the attributes or from the older hex bitmask.
+   */
+  private tableLook(element: XmlElement | undefined): TableLook {
+    const mask = parseInt(element?.attrs['w:val'] ?? '', 16);
+    const flag = (name: string, bit: number, fallback: boolean): boolean => {
+      const value = element?.attrs[`w:${name}`];
+      if (value !== undefined) return ['1', 'true', 'on'].includes(value);
+      return Number.isFinite(mask) ? (mask & bit) !== 0 : fallback;
+    };
+    return {
+      firstRow: flag('firstRow', 0x0020, true),
+      lastRow: flag('lastRow', 0x0040, false),
+      firstColumn: flag('firstColumn', 0x0080, true),
+      lastColumn: flag('lastColumn', 0x0100, false),
+      noHBand: flag('noHBand', 0x0200, false),
+      noVBand: flag('noVBand', 0x0400, true),
+    };
+  }
+
   /** A table style's own properties, with what it is based on underneath. */
   private resolveTableStyle(
     id: string | undefined
@@ -1951,6 +2142,35 @@ class Parser {
       ...merged,
       ...style,
       borders: { ...merged.borders, ...style.borders },
+      paragraph: mergeParagraphFormatting(
+        merged.paragraph ?? {},
+        style.paragraph
+      ),
+      run: { ...merged.run, ...style.run },
+      conditionals: Object.fromEntries(
+        [
+          ...new Set([
+            ...Object.keys(merged.conditionals ?? {}),
+            ...Object.keys(style.conditionals ?? {}),
+          ]),
+        ].map((type) => {
+          const under = merged.conditionals?.[type] ?? {};
+          const over = style.conditionals?.[type] ?? {};
+          return [
+            type,
+            {
+              paragraph: mergeParagraphFormatting(
+                under.paragraph ?? {},
+                over.paragraph
+              ),
+              run: { ...under.run, ...over.run },
+              ...(over.shading ?? under.shading
+                ? { shading: over.shading ?? under.shading }
+                : {}),
+            },
+          ];
+        })
+      ),
       conditional: merged.conditional || style.conditional,
     }));
   }
@@ -1958,7 +2178,18 @@ class Parser {
   private readTable(element: XmlElement): DocxIrTable {
     const tblPr = child(element, 'w:tblPr');
     const style = this.resolveTableStyle(val(child(tblPr, 'w:tblStyle')));
-    if (style && (style.conditional || style.shading)) this.note('table-style');
+    const look = this.tableLook(child(tblPr, 'w:tblLook'));
+    // Corner cells and the like are the parts not applied.
+    if (
+      style &&
+      Object.keys(style.conditionals ?? {}).some(
+        (type) =>
+          !(CONDITIONAL_ORDER as readonly string[]).includes(type) &&
+          type !== 'wholeTable'
+      )
+    ) {
+      this.note('table-style');
+    }
 
     const grid = elements(
       child(element, 'w:tblGrid') ?? emptyElement,
@@ -2069,6 +2300,21 @@ class Parser {
           ...(position.attrs['w:tblpYSpec']
             ? { relativeVerticalPosition: position.attrs['w:tblpYSpec'] }
             : {}),
+          ...(int(position, 'w:topFromText') !== undefined
+            ? { topFromTextTwips: int(position, 'w:topFromText') }
+            : {}),
+          ...(int(position, 'w:bottomFromText') !== undefined
+            ? { bottomFromTextTwips: int(position, 'w:bottomFromText') }
+            : {}),
+          ...(int(position, 'w:leftFromText') !== undefined
+            ? { leftFromTextTwips: int(position, 'w:leftFromText') }
+            : {}),
+          ...(int(position, 'w:rightFromText') !== undefined
+            ? { rightFromTextTwips: int(position, 'w:rightFromText') }
+            : {}),
+          ...(val(child(tblPr, 'w:tblOverlap')) === 'never'
+            ? { overlap: 'never' as const }
+            : {}),
         }
       : undefined;
 
@@ -2076,7 +2322,7 @@ class Parser {
       kind: 'table',
       id: '',
       path: '',
-      rows,
+      rows: style ? this.withTableStyleText(rows, style, look) : rows,
       columnGrid: { unit: 'twips', values: grid },
       width,
       layout:

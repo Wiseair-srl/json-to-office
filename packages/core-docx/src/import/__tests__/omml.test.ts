@@ -66,3 +66,15 @@ describe('ommlToLatex normal text', () => {
     expect(ommlToLatex(math)).not.toMatch(/ {2}/);
   });
 });
+
+describe('ommlToLatex braces', () => {
+  it('never writes `{{` or `}}`, which authoring JSON reads as a slot', () => {
+    // A hat over a subscripted beta nests two groups.
+    const math = parseXml(
+      `<m:oMath xmlns:m="${M}"><m:acc><m:accPr><m:chr m:val="̂"/></m:accPr><m:e><m:sSub><m:e><m:r><m:t>β</m:t></m:r></m:e><m:sub><m:r><m:t>k</m:t></m:r></m:sub></m:sSub></m:e></m:acc></m:oMath>`
+    );
+    const latex = ommlToLatex(math);
+    expect(latex).not.toMatch(/\{\{|\}\}/);
+    expect(latex).toContain('\\hat');
+  });
+});

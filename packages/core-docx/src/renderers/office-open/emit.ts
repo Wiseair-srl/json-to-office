@@ -1024,6 +1024,24 @@ function alignment(value: string): Alignment {
   return (value === 'justified' ? 'both' : value) as Alignment;
 }
 
+/**
+ * The formatting of a paragraph with no text, for its mark: the mark is what
+ * gives an empty line its height, and an empty run beside it does not.
+ */
+function emptyParagraphMark(
+  block: DocxIrParagraph
+): DocxIrRunFormatting | undefined {
+  let formatting: DocxIrRunFormatting | undefined;
+  for (const node of block.children) {
+    if (node.kind === 'bookmarkStart' || node.kind === 'bookmarkEnd') continue;
+    if (node.kind !== 'text' || node.text !== '') return undefined;
+    formatting ??= node.formatting;
+  }
+  return formatting && Object.keys(formatting).length > 0
+    ? formatting
+    : undefined;
+}
+
 export function paragraph(
   block: DocxIrParagraph,
   ctx: EmitContext = emptyContext()
@@ -1034,7 +1052,14 @@ export function paragraph(
     // table cell, whose run properties come from the cell itself.
     ...(block.styleId ? { style: block.styleId } : {}),
     ...paragraphProperties(block.formatting),
-    ...(block.markRevision ? { run: revisionMark(block.markRevision) } : {}),
+    ...(block.markRevision || emptyParagraphMark(block)
+      ? {
+          run: {
+            ...runProperties(emptyParagraphMark(block)),
+            ...(block.markRevision ? revisionMark(block.markRevision) : {}),
+          },
+        }
+      : {}),
     ...(block.frame ? { frame: frameOptions(block.frame) } : {}),
     ...(block.numbering
       ? {

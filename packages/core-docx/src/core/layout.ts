@@ -73,6 +73,9 @@ export interface SectionLayout {
   layoutType: 'single' | 'multi-column';
   breakBefore: boolean;
   header?: ComponentDefinition[] | 'linkToPrevious';
+  /** Only on the first layout section of a user section. */
+  firstPageHeader?: ComponentDefinition[];
+  firstPageFooter?: ComponentDefinition[];
   footer?: ComponentDefinition[] | 'linkToPrevious';
   /** True if this layout section comes from a user-defined Section component */
   isUserSection: boolean;
@@ -164,6 +167,8 @@ export function applyLayout(
         breakBefore,
         header: section.header,
         footer: section.footer,
+        firstPageHeader: section.firstPageHeader,
+        firstPageFooter: section.firstPageFooter,
         isUserSection: isSourceUserSection,
         belongsToUserSection: isSourceUserSection,
         pageOverride: section.page,
@@ -220,6 +225,12 @@ export function applyLayout(
         breakBefore,
         header: section.header,
         footer: section.footer,
+        ...(j === 0
+          ? {
+              firstPageHeader: section.firstPageHeader,
+              firstPageFooter: section.firstPageFooter,
+            }
+          : {}),
         // Only mark the FIRST layout section as user-defined to avoid
         // creating bookmark paragraphs in subsequent sections (e.g., when
         // transitioning to columns layout). This prevents unwanted newlines

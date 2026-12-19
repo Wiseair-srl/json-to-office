@@ -571,6 +571,10 @@ function sectionOptions(
   const options: Record<string, unknown> = {
     properties: {
       ...(section.properties.type ? { type: section.properties.type } : {}),
+      // Without it Word never shows the first-page header and footer.
+      ...(section.properties.titlePage !== undefined
+        ? { titlePage: section.properties.titlePage }
+        : {}),
       page: {
         // Orientation is implied by the width/height pair, which is how the
         // pre-IR writer expressed it; stating it as well changes `w:pgSz`.

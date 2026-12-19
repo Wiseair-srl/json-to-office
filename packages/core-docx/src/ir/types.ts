@@ -442,6 +442,11 @@ export interface DocxIrParagraphFormatting {
   keepLines?: boolean;
   pageBreakBefore?: boolean;
   widowControl?: boolean;
+  /**
+   * `w:contextualSpacing`: no space before or after where the neighbour has
+   * the same style. Read by the importer only.
+   */
+  contextualSpacing?: boolean;
   borders?: DocxIrBorders;
   shading?: DocxIrShading;
   /** 0-8. Set explicitly when a paragraph should join the outline. */
@@ -948,6 +953,11 @@ export interface DocxIrParagraph {
   numbering?: DocxIrParagraphNumbering;
   /** Revision applied to the paragraph mark itself. */
   markRevision?: DocxIrParagraphMarkRevision;
+  /**
+   * The paragraph mark's own run formatting. It sets the height of a
+   * paragraph with no text. Read by the importer only.
+   */
+  markFormatting?: DocxIrRunFormatting;
   /** Anchor for a floating drawing carried by this paragraph's runs. */
   frame?: DocxIrFrame;
 }

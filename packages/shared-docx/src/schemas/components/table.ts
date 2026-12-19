@@ -3,9 +3,13 @@
  */
 
 import { Type, Static, TSchema } from '@sinclair/typebox';
-import { HexColorSchema, HexColorOrTransparentSchema } from '../font';
+import {
+  HexColorSchema,
+  HexColorOrTransparentSchema,
+  TextFormattingPropertiesSchema,
+} from '../font';
 import { CommentSchema } from './comment';
-import { LineSpacingSchema } from './common';
+import { FloatingPropertiesSchema, LineSpacingSchema } from './common';
 import { RevisionMarkSchema, RevisionSchema } from './revision';
 
 /**
@@ -81,6 +85,10 @@ const FontConfigSchema = Type.Object(
     ),
     italic: Type.Optional(Type.Boolean({ description: 'Italic text' })),
     underline: Type.Optional(Type.Boolean({ description: 'Underlined text' })),
+    case: TextFormattingPropertiesSchema.properties.case,
+    characterSpacing:
+      TextFormattingPropertiesSchema.properties.characterSpacing,
+    scale: TextFormattingPropertiesSchema.properties.scale,
     lineSpacing: Type.Optional(
       Type.Object(
         { ...LineSpacingSchema.properties },
@@ -341,6 +349,16 @@ export function createTablePropsSchema(
           {
             description:
               'Row-parallel properties, indexed like `columns[].cells`. The model is column-major, so anything that belongs to a whole row lives here.',
+          }
+        )
+      ),
+      floating: Type.Optional(
+        Type.Object(
+          { ...FloatingPropertiesSchema.properties },
+          {
+            description:
+              'Position the table on the page instead of in the text flow, as Word does with a table moved by its handle. Offsets are in twips; text wraps around it.',
+            additionalProperties: false,
           }
         )
       ),

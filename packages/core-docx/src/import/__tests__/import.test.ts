@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { generateBufferFromJson } from '../../core/generator';
 import { importDocx, type ImportedDocx } from '../index';
 import { crossReferenceFor } from '../inlineText';
+import JSZip from 'jszip';
 
 type Node = { name: string; props: Record<string, any>; children?: Node[] };
 
@@ -209,7 +210,194 @@ describe('importDocx', () => {
     expect(loose.props.keepNext).toBeUndefined();
   });
 
-  it('states only the font keys a table cell accepts', async () => {
+  it('keeps a floating table where it was placed', async () => {
+    const floating = {
+      horizontalPosition: { relative: 'page', offset: 1440 },
+      verticalPosition: { relative: 'page', offset: 8000 },
+      wrap: { type: 'square', margins: { top: 120, bottom: 240 } },
+      allowOverlap: false,
+    };
+    const imported = await importDocx(
+      await generate([
+        {
+          name: 'table',
+          props: {
+            floating,
+            columns: [
+              { header: { content: 'Credits' }, cells: [{ content: 'x' }] },
+            ],
+          },
+        },
+      ])
+    );
+    const table = flow(imported).find((n) => n.name === 'table')!;
+    expect(table.props.floating).toMatchObject(floating);
+    expect(
+      imported.report.findings.some((f) => f.detail === 'floating table')
+    ).toBe(false);
+    const again = await importDocx(await regenerate(imported));
+    expect(flow(again).find((n) => n.name === 'table')!.props.floating).toEqual(
+      table.props.floating
+    );
+  });
+
+  it('keeps a border set on the paragraph itself, through a theme style', async () => {
+    const source = await generate([
+      { name: 'paragraph', props: { text: 'Boxed note' } },
+      { name: 'paragraph', props: { text: 'Plain text' } },
+    ]);
+    // Word puts a border on the paragraph, not on its style.
+    const zip = await JSZip.loadAsync(source);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const bordered = xml.replace(
+      /(<w:p>(?:(?!<\/w:p>).)*?<w:pPr>)((?:(?!<\/w:p>).)*?Boxed note)/s,
+      '$1<w:pBdr><w:top w:val="single" w:sz="8" w:space="4" w:color="586CC9"/><w:bottom w:val="single" w:sz="8" w:space="4" w:color="586CC9"/></w:pBdr>$2'
+    );
+    expect(bordered).not.toBe(xml);
+    zip.file('word/document.xml', bordered);
+    const imported = await importDocx(
+      await zip.generateAsync({ type: 'uint8array' })
+    );
+    const [boxed, plain] = flow(imported);
+    expect(boxed.props.themeStyle).toBeTruthy();
+    expect(plain.props.themeStyle).toBeUndefined();
+    const style = (imported.theme.styles as Record<string, any>)[
+      boxed.props.themeStyle
+    ];
+    expect(style.borders.top).toMatchObject({
+      style: 'single',
+      size: 8,
+      color: '#586CC9',
+    });
+    expect(
+      imported.report.findings.some((f) => f.construct === 'paragraph-border')
+    ).toBe(false);
+    const again = await importDocx(await regenerate(imported));
+    expect(flow(again)[0].props.themeStyle).toBeTruthy();
+  });
+
+  it("keeps a chart's text font", async () => {
+    const font = { family: 'Arial', size: 8, color: '#112233' };
+    const imported = await importDocx(
+      await generate([
+        {
+          name: 'chart',
+          props: {
+            type: 'bar',
+            font,
+            data: [{ name: 'Total', labels: ['a', 'b'], values: [1, 2] }],
+          },
+        },
+      ])
+    );
+    const chart = flow(imported).find((n) => n.name === 'chart')!;
+    expect(chart.props.font).toMatchObject(font);
+  });
+
+  it('keeps a different first page header and footer', async () => {
+    const source = await generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal' },
+      children: [
+        {
+          name: 'section',
+          props: {
+            header: [{ name: 'paragraph', props: { text: 'Running head' } }],
+            footer: [{ name: 'paragraph', props: { text: 'Page foot' } }],
+            firstPageHeader: [],
+            firstPageFooter: [
+              { name: 'paragraph', props: { text: 'Cover foot' } },
+            ],
+          },
+          children: [{ name: 'paragraph', props: { text: 'Body' } }],
+        },
+      ],
+    } as never);
+    const imported = await importDocx(source);
+    const section = (imported.document as unknown as Node).children![0];
+    expect(section.props.firstPageHeader).toEqual([]);
+    expect(JSON.stringify(section.props.firstPageFooter)).toContain(
+      'Cover foot'
+    );
+    expect(JSON.stringify(section.props.header)).toContain('Running head');
+    expect(
+      imported.report.findings.some((f) => f.construct === 'header-variant')
+    ).toBe(false);
+    const again = await importDocx(await regenerate(imported));
+    const back = (again.document as unknown as Node).children![0];
+    expect(JSON.stringify(back.props.firstPageFooter)).toContain('Cover foot');
+  });
+
+  it('draws a run of paragraphs with one border as Word does', async () => {
+    const source = await generate([
+      { name: 'paragraph', props: { text: 'First' } },
+      { name: 'paragraph', props: { text: '' } },
+      { name: 'paragraph', props: { text: '' } },
+      { name: 'paragraph', props: { text: '' } },
+      { name: 'paragraph', props: { text: 'After' } },
+    ]);
+    const zip = await JSZip.loadAsync(source);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    // The three empty paragraphs share a bottom border: Word draws it once,
+    // under the last of them.
+    let seen = 0;
+    const ruled = xml.replace(
+      /<w:p>((?:(?!<\/w:p>).)*?)<\/w:p>/gs,
+      (whole, body) => {
+        seen += 1;
+        if (seen < 2 || seen > 4) return whole;
+        const border =
+          '<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="1" w:color="586CC9"/></w:pBdr>';
+        return body.includes('<w:pPr>')
+          ? whole.replace('<w:pPr>', `<w:pPr>${border}`)
+          : whole.replace('<w:p>', `<w:p><w:pPr>${border}</w:pPr>`);
+      }
+    );
+    zip.file('word/document.xml', ruled);
+    const imported = await importDocx(
+      await zip.generateAsync({ type: 'uint8array' })
+    );
+    const nodes = flow(imported);
+    expect(nodes.filter((n) => n.name === 'divider')).toHaveLength(1);
+  });
+
+  it('imports the table a one-cell wrapper holds, where the wrapper was', async () => {
+    const imported = await importDocx(
+      await generate([
+        {
+          name: 'text-box',
+          props: {
+            floating: {
+              horizontalPosition: { relative: 'margin', offset: 0 },
+              verticalPosition: { relative: 'page', offset: 9000 },
+            },
+          },
+          children: [
+            {
+              name: 'table',
+              props: {
+                columns: [
+                  {
+                    header: { content: 'Hosted by' },
+                    cells: [{ content: 'A' }],
+                  },
+                  { header: { content: 'Date' }, cells: [{ content: 'B' }] },
+                ],
+              },
+            },
+          ],
+        },
+      ])
+    );
+    const table = flow(imported).find((n) => n.name === 'table');
+    expect(table?.props.columns).toHaveLength(2);
+    expect(table?.props.floating?.verticalPosition).toMatchObject({
+      relative: 'page',
+      offset: 9000,
+    });
+  });
+
+  it('keeps letter spacing in a table cell', async () => {
     const imported = await importDocx(
       await generate([
         {
@@ -225,9 +413,16 @@ describe('importDocx', () => {
         },
       ])
     );
-    const text = JSON.stringify(flow(imported));
-    expect(text).not.toContain('characterSpacing');
-    await expect(regenerate(imported)).resolves.toBeInstanceOf(Buffer);
+    const table = flow(imported).find((n) => n.name === 'table')!;
+    const font =
+      table.props.columns[0].cells[0].font ?? table.props.cellDefaults?.font;
+    expect(font.characterSpacing).toMatchObject({ type: 'expanded' });
+    expect(imported.report.findings).toHaveLength(0);
+    const again = await importDocx(await regenerate(imported));
+    const back = flow(again).find((n) => n.name === 'table')!;
+    const backFont =
+      back.props.columns[0].cells[0].font ?? back.props.cellDefaults.font;
+    expect(backFont.characterSpacing).toEqual(font.characterSpacing);
   });
 
   it('reads a shape outline in the pixels it was authored in', async () => {

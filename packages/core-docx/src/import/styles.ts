@@ -169,7 +169,11 @@ function canonical(key: RunKey, value: unknown): string {
     return `${underline.type}:${underline.color?.hex.toUpperCase() ?? ''}`;
   }
   if (key === 'highlight' && value === 'none') return '';
-  if (key === 'color') return (value as { hex: string }).hex.toUpperCase();
+  if (key === 'color') {
+    // No colour (Word's auto) prints black, as black does.
+    const hex = (value as { hex: string }).hex.toUpperCase();
+    return hex === '000000' ? '' : hex;
+  }
   if (key === 'shading') {
     const shading = value as {
       fill: { hex: string };

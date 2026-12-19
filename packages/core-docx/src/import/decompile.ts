@@ -21,6 +21,7 @@ import type {
   DocxIR,
   DocxIrBlock,
   DocxIrBorder,
+  DocxIrBorders,
   DocxIrFloating,
   DocxIrImageRun,
   DocxIrInline,
@@ -31,6 +32,7 @@ import type {
   DocxIrSection,
   DocxIrShapeRun,
   DocxIrTable,
+  DocxIrTableFloating,
   DocxIrTableCell,
   DocxIrTableOfContents,
 } from '../ir/types';
@@ -58,6 +60,7 @@ import {
   pageMargins,
   pageSize,
   type DerivedTheme,
+  themeBorders,
   type StyleTarget,
 } from './theme';
 
@@ -120,6 +123,90 @@ const hexProp = (hex: string): string => `#${hex.toUpperCase()}`;
 /** The bookmark the generator puts around an authored section. */
 const SECTION_BOOKMARK = /^_Section_\d+$/;
 
+/** The table a one-cell wrapper table holds, with nothing else beside it. */
+function wrappedTable(table: DocxIrTable): DocxIrTable | undefined {
+  if (table.rows.length !== 1 || table.rows[0].cells.length !== 1) return;
+  const content = table.rows[0].cells[0].children.filter(
+    (block) =>
+      !(
+        block.kind === 'paragraph' &&
+        block.children.every(
+          (node) =>
+            node.kind === 'bookmarkStart' ||
+            node.kind === 'bookmarkEnd' ||
+            (node.kind === 'text' && !node.text.trim())
+        )
+      )
+  );
+  return content.length === 1 && content[0].kind === 'table'
+    ? content[0]
+    : undefined;
+}
+
+/**
+ * A floating table's position as the `table` component states it. Word
+ * anchors a table to the margin, the page or the text around it; the text
+ * becomes the column across and the paragraph down.
+ */
+function tableFloating(floating: DocxIrTableFloating): Record<string, any> {
+  const relative = (anchor: string | undefined, text: string) =>
+    anchor === 'margin' || anchor === 'page'
+      ? anchor
+      : anchor === 'text'
+        ? text
+        : undefined;
+  const axis = (
+    anchor: string | undefined,
+    text: string,
+    offset: number | undefined,
+    align: string | undefined,
+    aligns: readonly string[]
+  ): Record<string, any> | undefined => {
+    const out: Record<string, any> = {};
+    const from = relative(anchor, text);
+    if (from) out.relative = from;
+    if (offset !== undefined) out.offset = offset;
+    else if (align && aligns.includes(align)) out.align = align;
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+  const horizontal = axis(
+    floating.horizontalAnchor,
+    'column',
+    floating.absoluteHorizontalPositionTwips,
+    floating.relativeHorizontalPosition,
+    ['left', 'center', 'right', 'inside', 'outside']
+  );
+  const vertical = axis(
+    floating.verticalAnchor,
+    'paragraph',
+    floating.absoluteVerticalPositionTwips,
+    floating.relativeVerticalPosition,
+    ['top', 'center', 'bottom', 'inside', 'outside']
+  );
+  const margins = {
+    ...(floating.topFromTextTwips !== undefined
+      ? { top: floating.topFromTextTwips }
+      : {}),
+    ...(floating.bottomFromTextTwips !== undefined
+      ? { bottom: floating.bottomFromTextTwips }
+      : {}),
+    ...(floating.leftFromTextTwips !== undefined
+      ? { left: floating.leftFromTextTwips }
+      : {}),
+    ...(floating.rightFromTextTwips !== undefined
+      ? { right: floating.rightFromTextTwips }
+      : {}),
+  };
+  return {
+    ...(horizontal ? { horizontalPosition: horizontal } : {}),
+    ...(vertical ? { verticalPosition: vertical } : {}),
+    ...(Object.keys(margins).length > 0
+      ? { wrap: { type: 'square', margins } }
+      : {}),
+    ...(floating.overlap === 'never' ? { allowOverlap: false } : {}),
+  };
+}
+
 /** The font keys a table cell's schema accepts (colour is a cell prop). */
 const CELL_FONT_KEYS = new Set([
   'family',
@@ -127,6 +214,9 @@ const CELL_FONT_KEYS = new Set([
   'bold',
   'italic',
   'underline',
+  'case',
+  'characterSpacing',
+  'scale',
   'lineSpacing',
 ]);
 /** What a table cell loses for each font key it cannot state. */
@@ -220,13 +310,59 @@ const DIVIDER_STYLES: Record<string, string> = {
  * An empty paragraph with nothing but a rule under it is a `divider`: the
  * rule's width and position are the paragraph's indents.
  */
+/** A border side that is drawn: present, and not `none`. */
+function drawn(border: DocxIrBorder | undefined): DocxIrBorder | undefined {
+  return border && border.style !== 'none' && border.style !== 'nil'
+    ? border
+    : undefined;
+}
+
+/** Borders in a form two can be compared by: drawn sides only, in order. */
+function bordersKey(borders: DocxIrBorders | undefined): string {
+  return JSON.stringify(
+    (
+      [
+        'top',
+        'bottom',
+        'left',
+        'right',
+        'between',
+        'insideHorizontal',
+        'insideVertical',
+      ] as const
+    ).map((side) => {
+      const border = drawn(borders?.[side]);
+      return border
+        ? [
+            border.style,
+            border.sizeEighthPoints ?? 4,
+            (border.color?.hex ?? '000000').toUpperCase(),
+            border.spacePoints ?? 0,
+          ]
+        : null;
+    })
+  );
+}
+
+const NO_SIDE: DocxIrBorder = {
+  style: 'none',
+  sizeEighthPoints: 0,
+  color: { hex: '000000' },
+};
+
 function dividerOf(
   truth: DocxIrParagraphFormatting,
   measureTwips: number
 ): ImportedNode | undefined {
   const borders = truth.borders;
-  const rule = borders?.bottom;
-  if (!rule || borders.top || borders.left || borders.right) return undefined;
+  const rule = drawn(borders?.bottom);
+  if (
+    !rule ||
+    drawn(borders?.top) ||
+    drawn(borders?.left) ||
+    drawn(borders?.right)
+  )
+    return undefined;
   const style = DIVIDER_STYLES[rule.style];
   if (!style) return undefined;
   const thickness = (rule.sizeEighthPoints ?? 4) / 8;
@@ -333,6 +469,8 @@ interface TextOptions {
 
 export class Decompiler {
   readonly origins: BlockOrigin[] = [];
+  /** Theme styles made for paragraphs with borders of their own, by border. */
+  private readonly borderedStyles = new Map<string, string>();
   /** Bookmarks an internal link points at: worth keeping as ids. */
   private readonly linkTargets = new Set<string>();
   /** The marker each note of the file is written under. */
@@ -450,8 +588,31 @@ export class Decompiler {
         set: DocxIrSection['headers'],
         had: boolean
       ): boolean => {
-        if (set?.first || set?.even) {
+        if (set?.even) {
           this.lose('header-variant', `${pointer}/props/${kind}`);
+        }
+        // A different first page shows its own, or nothing when it has none
+        // (Word's titlePg); without titlePg a first-page part is never shown.
+        if (section.properties.titlePage) {
+          const key = kind === 'header' ? 'firstPageHeader' : 'firstPageFooter';
+          const blocks = set?.first
+            ? this.blocks(
+                set.first.children,
+                `${pointer}/props/${key}`,
+                'chrome'
+              )
+            : [];
+          // Word needs a paragraph in an empty part; nothing else is in it.
+          props[key] = blocks.every(
+            (block) =>
+              block.name === 'paragraph' &&
+              !block.props?.text &&
+              Object.keys(block.props ?? {}).every((prop) =>
+                ['text', 'language', 'themeStyle'].includes(prop)
+              )
+          )
+            ? []
+            : blocks;
         }
         if (set?.default) {
           props[kind] = this.blocks(
@@ -641,6 +802,7 @@ export class Decompiler {
     /** Index the first node will have in the container it is going into. */
     start = 0
   ): ImportedNode[] {
+    blocks = this.contextualSpacing(this.groupBorders(blocks));
     const out: ImportedNode[] = [];
     const at = (): string => `${pointer}/${start + out.length}`;
     // A break belongs to the container it is in. A text box or a header has
@@ -713,6 +875,11 @@ export class Decompiler {
       block.kind === 'paragraph' &&
       block.children.length > 0 &&
       block.formatting?.spacing?.lineRule === 'exact' &&
+      // The generator's is one point tall with no space around it; a taller
+      // one is the author's spacer that the bookmark happens to sit on.
+      (block.formatting.spacing.lineTwips ?? 0) <= 20 &&
+      !block.formatting.spacing.beforeTwips &&
+      !block.formatting.spacing.afterTwips &&
       block.children.every(
         (node) =>
           (node.kind === 'bookmarkStart' && SECTION_BOOKMARK.test(node.name)) ||
@@ -858,9 +1025,12 @@ export class Decompiler {
     const common =
       runs.length > 0
         ? commonRunFormatting(runs)
-        : // No text: the paragraph mark still has a size, and it is the
-          // source style's.
-          this.source.paragraph(paragraphs[0]?.styleId).run;
+        : // No text: the paragraph mark still has a size, the style's unless
+          // the mark states its own.
+          {
+            ...this.source.paragraph(paragraphs[0]?.styleId).run,
+            ...paragraphs[0]?.markFormatting,
+          };
     // Where the runs disagree on a key the generator would fill in itself,
     // the first run's value stands for the component and the rest are spans.
     for (const key of options.always ?? []) {
@@ -1092,7 +1262,12 @@ export class Decompiler {
   private paragraphProps(
     truth: DocxIrParagraphFormatting,
     generated: DocxIrParagraphFormatting,
-    options: { heading: boolean; where: string }
+    options: {
+      heading: boolean;
+      where: string;
+      /** The theme style the paragraph is written with, when it can name one. */
+      styleKey?: string;
+    }
   ): Record<string, any> {
     const props: Record<string, any> = {};
     const alignment = alignmentProp(truth.alignment);
@@ -1142,7 +1317,19 @@ export class Decompiler {
     const tabs = (formatting: DocxIrParagraphFormatting) =>
       (formatting.tabStops ?? []).filter((stop) => stop.type !== 'clear');
     if (JSON.stringify(tabs(truth)) !== JSON.stringify(tabs(generated))) {
-      props.tabStops = tabs(truth).map((stop) => ({
+      // A stop left of the margin is allowed in Word but has no prop here;
+      // Word's own stray stops sit there, far off the page, where no text
+      // ever reaches them.
+      const stops = tabs(truth);
+      const kept = stops.filter((stop) => stop.positionTwips >= 0);
+      if (kept.length < stops.length) {
+        this.lose(
+          'paragraph-formatting',
+          options.where,
+          'tab stop left of the margin'
+        );
+      }
+      props.tabStops = kept.map((stop) => ({
         type: stop.type,
         position: stop.positionTwips,
         ...(stop.leader ? { leader: stop.leader } : {}),
@@ -1156,14 +1343,14 @@ export class Decompiler {
     }
     if (truth.pageBreakBefore) props.pageBreak = true;
 
-    if (
-      JSON.stringify(truth.borders ?? {}) !==
-      JSON.stringify(generated.borders ?? {})
-    ) {
-      // The style the paragraph is written with already carries its
-      // style's border: what differs is the paragraph's own, which no prop
-      // states. It is dropped, not moved to a named style.
-      this.lose('paragraph-border', options.where);
+    if (bordersKey(truth.borders) !== bordersKey(generated.borders)) {
+      // No prop states a paragraph's own border, but a theme style does:
+      // the paragraph is written with a copy of its style that has it.
+      const key = options.styleKey
+        ? this.borderedStyle(options.styleKey, truth.borders)
+        : undefined;
+      if (key) props.themeStyle = key;
+      else this.lose('paragraph-border', options.where);
     }
     if (truth.shading && !generated.shading) {
       this.lose('paragraph-shading', options.where);
@@ -1214,6 +1401,12 @@ export class Decompiler {
     const formatting = this.paragraphProps(truth, generatedStyle.paragraph, {
       heading,
       where: pointer,
+      styleKey:
+        target.kind === 'themeStyle'
+          ? target.key
+          : target.kind === 'normal'
+            ? 'normal'
+            : undefined,
     });
     if (paragraph.frame) this.lose('text-frame', pointer);
     if (paragraph.numbering && !paragraph.numbering.none && heading) {
@@ -1278,7 +1471,9 @@ export class Decompiler {
         if (lineSpacing) {
           shared.props.font = { ...shared.props.font, lineSpacing };
         }
-        if (target.kind === 'themeStyle') props.themeStyle = target.key;
+        if (target.kind === 'themeStyle' && !props.themeStyle) {
+          props.themeStyle = target.key;
+        }
       }
       Object.assign(props, shared.props);
       if (comment) props.comment = comment;
@@ -1481,6 +1676,12 @@ export class Decompiler {
           ...(object.valueAxisTitle
             ? { valAxisTitle: object.valueAxisTitle }
             : {}),
+          font: {
+            family: object.textFont.fontFamily,
+            size: object.textFont.fontSize,
+            ...(object.textFont.bold ? { bold: true } : {}),
+            color: hexProp(object.textFont.color),
+          },
           width: Math.round((object.widthEmu / 914400) * 1000) / 1000,
           height: Math.round((object.heightEmu / 914400) * 1000) / 1000,
           ...(object.altText ? { alt: object.altText } : {}),
@@ -1846,7 +2047,7 @@ export class Decompiler {
     };
     const margins = cell?.margins ?? table.cellMargins;
     // A cell's font takes fewer keys than a paragraph's: colour is a prop of
-    // the cell, and spacing, case and scale have nowhere to go.
+    // the cell, and anything else it has no key for is reported.
     const font: Record<string, any> = {};
     for (const [key, value] of Object.entries(shared.props.font ?? {})) {
       if (key === 'color') continue;
@@ -1975,6 +2176,21 @@ export class Decompiler {
   }
 
   private table(table: DocxIrTable, pointer: string): ImportedNode {
+    // A one-cell table that only holds another table is a layout wrapper,
+    // often the handle that positions it: the table inside is the content,
+    // and takes the wrapper's place on the page.
+    const wrapped = wrappedTable(table);
+    if (wrapped) {
+      return this.table(
+        {
+          ...wrapped,
+          ...(wrapped.floating || !table.floating
+            ? {}
+            : { floating: table.floating }),
+        },
+        pointer
+      );
+    }
     // Place every cell on the grid: a merged cell takes the columns it spans.
     const columnCount = Math.max(
       table.columnGrid.values.length,
@@ -2000,7 +2216,6 @@ export class Decompiler {
       }
     );
     if (merged) this.lose('table-cell-merge', pointer);
-    if (table.floating) this.lose('table-layout', pointer, 'floating table');
 
     const hasHeader = table.rows[0]?.isHeader === true && table.rows.length > 1;
     const bodyStart = hasHeader ? 1 : 0;
@@ -2114,8 +2329,123 @@ export class Decompiler {
           ? { repeatHeaderOnPageBreak: false }
           : {}),
         ...this.tableKeeps(table),
+        ...(table.floating ? { floating: tableFloating(table.floating) } : {}),
       },
     };
+  }
+
+  /**
+   * `contextualSpacing`, which no prop states, applied as Word applies it:
+   * between two paragraphs of the same style, the space after the first and
+   * the space before the second go when the paragraph has it on. Written as
+   * plain spacing, it then generates the same.
+   */
+  private contextualSpacing(
+    blocks: readonly DocxIrBlock[]
+  ): readonly DocxIrBlock[] {
+    const styleOf = (block: DocxIrBlock | undefined): string | undefined =>
+      block?.kind === 'paragraph'
+        ? block.styleId ?? this.source.defaultParagraphStyleId ?? ''
+        : undefined;
+    let changed = false;
+    const out = blocks.map((block, index) => {
+      if (block.kind !== 'paragraph') return block;
+      const truth = mergeParagraphFormatting(
+        this.source.paragraph(block.styleId).paragraph,
+        block.formatting
+      );
+      if (!truth.contextualSpacing) return block;
+      const style = styleOf(block);
+      const spacing = { ...block.formatting?.spacing };
+      if (styleOf(blocks[index - 1]) === style && truth.spacing?.beforeTwips) {
+        spacing.beforeTwips = 0;
+      }
+      if (styleOf(blocks[index + 1]) === style && truth.spacing?.afterTwips) {
+        spacing.afterTwips = 0;
+      }
+      if (
+        spacing.beforeTwips === block.formatting?.spacing?.beforeTwips &&
+        spacing.afterTwips === block.formatting?.spacing?.afterTwips
+      ) {
+        return block;
+      }
+      changed = true;
+      return { ...block, formatting: { ...block.formatting, spacing } };
+    });
+    return changed ? out : blocks;
+  }
+
+  /**
+   * Word draws consecutive paragraphs with the same borders as one box: the
+   * top border above the first, the bottom one below the last, none between.
+   * Each paragraph is written with the sides it shows, since the generator
+   * draws every paragraph's borders as its own.
+   */
+  private groupBorders(blocks: readonly DocxIrBlock[]): readonly DocxIrBlock[] {
+    const key = (block: DocxIrBlock | undefined): string | undefined => {
+      if (block?.kind !== 'paragraph') return undefined;
+      const truth = mergeParagraphFormatting(
+        this.source.paragraph(block.styleId).paragraph,
+        block.formatting
+      );
+      const borders = truth.borders;
+      if (!borders || borders.between) return undefined;
+      const sides = (['top', 'bottom', 'left', 'right'] as const).map((side) =>
+        drawn(borders[side])
+      );
+      if (!sides.some(Boolean)) return undefined;
+      return JSON.stringify([
+        sides,
+        truth.indent?.leftTwips ?? 0,
+        truth.indent?.rightTwips ?? 0,
+      ]);
+    };
+    const keys = blocks.map(key);
+    if (!keys.some((k, i) => k !== undefined && k === keys[i + 1])) {
+      return blocks;
+    }
+    return blocks.map((block, index) => {
+      const own = keys[index];
+      if (own === undefined || block.kind !== 'paragraph') return block;
+      const hide: Array<'top' | 'bottom'> = [];
+      if (keys[index - 1] === own) hide.push('top');
+      if (keys[index + 1] === own) hide.push('bottom');
+      if (hide.length === 0) return block;
+      const style = this.source.paragraph(block.styleId).paragraph.borders;
+      const borders: DocxIrBorders = { ...block.formatting?.borders };
+      for (const side of hide) {
+        // A side the paragraph states itself goes; one its style gives is
+        // turned off.
+        if (style?.[side]) borders[side] = NO_SIDE;
+        else delete borders[side];
+      }
+      return { ...block, formatting: { ...block.formatting, borders } };
+    });
+  }
+
+  /**
+   * The theme style `base` with these borders instead of its own, added to
+   * the derived theme the first time a paragraph needs it.
+   */
+  private borderedStyle(
+    base: string,
+    borders: DocxIrParagraphFormatting['borders']
+  ): string | undefined {
+    const styles = (this.derived.theme.styles ?? {}) as Record<string, any>;
+    const from = styles[base];
+    if (!from) return undefined;
+    const value = themeBorders(borders);
+    const signature = `${base}\u0000${JSON.stringify(value ?? null)}`;
+    let key = this.borderedStyles.get(signature);
+    if (key) return key;
+    key = `${base}Bordered`;
+    for (let n = 2; key in styles; n += 1) key = `${base}Bordered${n}`;
+    const copy: Record<string, unknown> = { ...from };
+    delete copy.borders;
+    styles[key] = { ...copy, ...(value ? { borders: value } : {}) };
+    this.derived.theme.styles = styles as never;
+    this.borderedStyles.set(signature, key);
+    return key;
   }
 
   /**

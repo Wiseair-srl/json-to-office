@@ -121,6 +121,36 @@ export const ChartPropsSchema = Type.Object(
       })
     ),
 
+    // Text of the axes, labels and legend
+    font: Type.Optional(
+      Type.Object(
+        {
+          family: Type.Optional(
+            Type.String({ description: 'Font family of the chart text' })
+          ),
+          size: Type.Optional(
+            Type.Number({
+              minimum: 1,
+              maximum: 72,
+              description: 'Size of the chart text in points',
+            })
+          ),
+          bold: Type.Optional(Type.Boolean()),
+          color: Type.Optional(
+            Type.String({
+              description:
+                'Colour of the chart text (hex or semantic theme name)',
+            })
+          ),
+        },
+        {
+          description:
+            "Font of the chart's axis labels, legend and titles. Defaults to the theme's body font, at most 10pt.",
+          additionalProperties: false,
+        }
+      )
+    ),
+
     // Axis titles
     catAxisTitle: Type.Optional(
       Type.String({ description: 'Category axis title' })

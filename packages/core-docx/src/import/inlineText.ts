@@ -108,9 +108,9 @@ export function spanAttributes(
   const has = (key: RunKey): boolean => keys.includes(key);
 
   if (has('color')) {
-    if (formatting.color)
-      out.push(`color=${formatting.color.hex.toUpperCase()}`);
-    else onLoss('a run without the colour its paragraph has');
+    // A run with no colour of its own prints black (Word's auto) whatever
+    // its paragraph's colour is.
+    out.push(`color=${formatting.color?.hex.toUpperCase() ?? '000000'}`);
   }
   if (has('highlight')) {
     out.push(

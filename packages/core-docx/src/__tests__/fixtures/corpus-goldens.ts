@@ -26,8 +26,10 @@ export const CORPUS_GOLDENS: Readonly<Record<string, string>> = {
     '7d46cb938b1931db3481cb53f7e9f348cdbfdd7e39a5be4d3d307d9f012cdd99',
   'blocks/report-data-fallback':
     '6e92f4b61c69208d23f3d7b77ea78e21951f740e585ea89119434dcbb91fb1f6',
+  // Moved: its empty table cells now carry their font on the paragraph mark
+  // as well, which is what gives an empty line its height in Word.
   'blocks/report-chrome-fallback':
-    '34adb4eb4a35ec54f7fa77cfdde4039d4e03d1f8fda79c3f8e7632d4db599b79',
+    '9463547460dcb9e4c9e5684d29dd90a95d2076e10fc145b13a237bf6989d2dd0',
   'blocks/report-chrome-consulting':
     'a47f55e3069fba1bbfe04f51b37bc67410e5b10478c0d3a16b0f88fbe7fcdc65',
   'blocks/key-takeaways-fallback':
