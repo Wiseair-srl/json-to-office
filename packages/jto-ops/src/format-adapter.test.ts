@@ -514,7 +514,7 @@ describe('requested theme wins over props.theme', () => {
     // theme only worked when run from its own directory.
     const example = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
-      '../../../examples/font-embedding'
+      '__fixtures__/font-embedding'
     );
     const dir = await fs.promises.mkdtemp(
       path.join(os.tmpdir(), 'jto-theme-fonts-')
