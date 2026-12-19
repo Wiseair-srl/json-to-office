@@ -1610,10 +1610,63 @@ export class Decompiler {
       }
       nodes.push(node);
     });
+    this.unfloatClearedPicture(paragraph, nodes, pointer);
     if (onlyBreak) {
       return { nodes, breakAfter: inline.breakBefore ?? inline.breakAfter };
     }
     return { nodes, ...(manualBreak ? {} : { breakAfter: inline.breakAfter }) };
+  }
+
+  /**
+   * A picture floated at the top of a paragraph that holds nothing else but
+   * a break clearing it (a logo above a cover): Word sets the paragraph's
+   * next line below the picture. A break cannot clear anything once
+   * authored, and the picture, floated in a paragraph of its own, would sit
+   * a line lower; inline, on a line of its own, with the cleared line as an
+   * empty paragraph after it, it takes the same room.
+   */
+  private unfloatClearedPicture(
+    paragraph: DocxIrParagraph,
+    nodes: ImportedNode[],
+    pointer: string
+  ): void {
+    const [text, image] = nodes;
+    if (
+      nodes.length !== 2 ||
+      text.name !== 'paragraph' ||
+      !/^\n+$/.test(String(text.props.text ?? '')) ||
+      image.name !== 'image' ||
+      !paragraph.children.some(
+        (node) => node.kind === 'lineBreak' && node.clear === 'all'
+      )
+    )
+      return;
+    const floating = image.props.floating as Record<string, any> | undefined;
+    const vertical = floating?.verticalPosition;
+    const horizontal = floating?.horizontalPosition;
+    if (
+      !floating ||
+      !['paragraph', 'line'].includes(vertical?.relative) ||
+      !(vertical?.align === 'top' || !vertical?.offset) ||
+      !['square', 'topAndBottom'].includes(floating.wrap?.type) ||
+      (horizontal?.offset !== undefined && horizontal.offset !== 0)
+    )
+      return;
+    delete image.props.floating;
+    image.props.spacing = { before: 0, after: 0 };
+    if (horizontal?.align === 'center' || horizontal?.align === 'right') {
+      image.props.alignment = horizontal.align;
+    }
+    // The break's own line is the paragraph after the picture.
+    text.props.text = String(text.props.text).slice(1);
+    nodes.splice(0, 2, image, text);
+    const slot = /^(.*)\/(\d+)$/.exec(pointer);
+    const moved = slot ? `${slot[1]}/${+slot[2] + 1}` : pointer;
+    for (const origin of this.origins) {
+      if (origin.pointer !== pointer) continue;
+      origin.pointer = moved;
+      origin.textPointer = moved + origin.textPointer.slice(pointer.length);
+    }
   }
 
   /* ---------------------------------------------------------------- *

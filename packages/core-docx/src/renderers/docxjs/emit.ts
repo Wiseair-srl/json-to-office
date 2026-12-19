@@ -734,6 +734,32 @@ export function paragraphOptions(
 }
 
 /**
+ * The formatting of a paragraph that ends in a line break, for its mark: the
+ * last line holds no text, so the mark is what gives it its height, and it
+ * takes the formatting of the text before the break, as Word writes it.
+ */
+function trailingBreakMark(
+  block: DocxIrParagraph
+): DocxIrRunFormatting | undefined {
+  const nodes = block.children.filter(
+    (node) =>
+      node.kind !== 'bookmarkStart' &&
+      node.kind !== 'bookmarkEnd' &&
+      !(node.kind === 'text' && node.text === '')
+  );
+  if (nodes[nodes.length - 1]?.kind !== 'lineBreak') return undefined;
+  for (let index = nodes.length - 2; index >= 0; index -= 1) {
+    const node = nodes[index];
+    if (node.kind === 'lineBreak') continue;
+    if (node.kind !== 'text') return undefined;
+    return node.formatting && Object.keys(node.formatting).length > 0
+      ? node.formatting
+      : undefined;
+  }
+  return undefined;
+}
+
+/**
  * The formatting of a paragraph with no text, for its mark: the mark is what
  * gives an empty line its height, and an empty run beside it does not.
  */
@@ -768,10 +794,17 @@ export function emitParagraph(
     // table cell, whose run properties come from the cell itself.
     ...(block.styleId ? { style: block.styleId } : {}),
     ...paragraphOptions(block.formatting),
-    ...(block.markRevision || block.markFormatting || emptyParagraphMark(block)
+    ...(block.markRevision ||
+    block.markFormatting ||
+    emptyParagraphMark(block) ||
+    trailingBreakMark(block)
       ? {
           run: {
-            ...runOptions(block.markFormatting ?? emptyParagraphMark(block)),
+            ...runOptions(
+              block.markFormatting ??
+                emptyParagraphMark(block) ??
+                trailingBreakMark(block)
+            ),
             ...(block.markRevision ? revisionMark(block.markRevision) : {}),
           },
         }
