@@ -140,3 +140,25 @@ describe('a table cell of several paragraphs', () => {
     expect(body).not.toContain('<w:keepNext/>');
   });
 });
+
+describe('a list whose items each carry space before and after', () => {
+  it('writes them on every item, as Word does', async () => {
+    const xml = await documentXml([
+      {
+        name: 'list',
+        props: {
+          items: ['One', 'Two', 'Three'],
+          spacing: { before: 4, after: 3, item: 3, itemBefore: 4 },
+        },
+      },
+    ]);
+    const spacing = (text: string) =>
+      new RegExp(`<w:spacing[^>]*/>(?:(?!</w:p>).)*>${text}<`, 's')
+        .exec(xml)?.[0]
+        .match(/<w:spacing[^>]*\/>/)?.[0];
+    for (const text of ['One', 'Two', 'Three']) {
+      expect(spacing(text)).toMatch(/w:before="80"/);
+      expect(spacing(text)).toMatch(/w:after="60"/);
+    }
+  });
+});

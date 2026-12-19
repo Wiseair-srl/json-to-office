@@ -315,7 +315,7 @@ describe('lists', () => {
     }
   });
 
-  it('reads the gap between items as space after plus space before', async () => {
+  it("keeps each item's space after and before as written", async () => {
     const imported = await importDocx(
       await generated(
         [{ name: 'list', props: { items: ['One', 'Two', 'Three'] } }],
@@ -327,7 +327,12 @@ describe('lists', () => {
       )
     );
     const list = flow(imported).find((n) => n.name === 'list')!;
-    expect(list.props.spacing).toMatchObject({ before: 4, after: 3, item: 7 });
+    expect(list.props.spacing).toEqual({
+      before: 4,
+      after: 3,
+      item: 3,
+      itemBefore: 4,
+    });
   });
 });
 

@@ -1980,12 +1980,13 @@ export class Decompiler {
       spacing: {
         before: points(first.spacing?.beforeTwips ?? 0),
         after: points(last.spacing?.afterTwips ?? 0),
-        // The gap between two items is the first's space after and the
-        // next one's space before.
-        item: points(
-          (first.spacing?.afterTwips ?? 0) +
-            (truths.length > 1 ? truths[1].spacing?.beforeTwips ?? 0 : 0)
-        ),
+        // Each item keeps the space after and before it was written with:
+        // readers differ on whether two neighbouring spaces add up or the
+        // larger wins, and the same values lay out as the source in both.
+        item: points(first.spacing?.afterTwips ?? 0),
+        ...(truths.length > 1 && (truths[1].spacing?.beforeTwips ?? 0) > 0
+          ? { itemBefore: points(truths[1].spacing?.beforeTwips ?? 0) }
+          : {}),
       },
       alignment: alignmentProp(first.alignment),
       ...shared.props,
