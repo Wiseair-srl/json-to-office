@@ -106,6 +106,8 @@ export interface TableStyleLayer {
   paragraph?: DocxIrParagraphFormatting;
   run?: DocxIrRunFormatting;
   shading?: DocxIrShading;
+  /** `w:tcBorders`: the cell borders this part draws. */
+  cellBorders?: DocxIrBorders;
 }
 
 /** The conditional parts applied here, later ones over earlier, as Word does. */
@@ -184,6 +186,11 @@ class Parser {
   private tableStyles = new Map<string, ImportedTableStyle>();
   /** Each paragraph style's `w:basedOn`, for numbering inherited from a style. */
   private styleBasedOn = new Map<string, string>();
+  /** What each paragraph style states itself, before what it is based on. */
+  private paragraphStyleOwn = new Map<
+    string,
+    { paragraph: DocxIrParagraphFormatting; run: DocxIrRunFormatting }
+  >();
   /** `w:numPr` stated on a paragraph style; `level` only when `w:ilvl` is. */
   private styleNumbering = new Map<string, { numId: number; level?: number }>();
   /** Per `numId`, the level each paragraph style is bound to by `w:pStyle`. */
@@ -426,6 +433,10 @@ class Parser {
         }
         const next = val(child(style, 'w:next'));
         const { outlineLevel, ...formatting } = read.formatting ?? {};
+        this.paragraphStyleOwn.set(id, {
+          paragraph: formatting,
+          run: run ?? {},
+        });
         paragraph.push({
           id,
           name,
@@ -467,7 +478,14 @@ class Parser {
             this.fonts
           ).formatting;
           const partShading = readShading(descend(part, 'w:tcPr', 'w:shd'));
+          const partBorders = readBorders(
+            descend(part, 'w:tcPr', 'w:tcBorders'),
+            () => this.note('art-border', { detail: `table style ${id}` })
+          );
           conditionals[type] = {
+            ...(partBorders && Object.keys(partBorders).length > 0
+              ? { cellBorders: partBorders }
+              : {}),
             ...(paragraph && Object.keys(paragraph).length > 0
               ? { paragraph }
               : {}),
@@ -2024,6 +2042,7 @@ class Parser {
       ...(whole?.shading ?? style.shading
         ? { shading: whole?.shading ?? style.shading }
         : {}),
+      ...(whole?.cellBorders ? { cellBorders: whole.cellBorders } : {}),
     };
     const layerOf = (row: number, column: number, columns: number) => {
       const types = new Set<string>();
@@ -2056,6 +2075,9 @@ class Parser {
           ...(part.shading ?? layer.shading
             ? { shading: part.shading ?? layer.shading }
             : {}),
+          ...(part.cellBorders || layer.cellBorders
+            ? { cellBorders: { ...layer.cellBorders, ...part.cellBorders } }
+            : {}),
         };
       }
       return layer;
@@ -2075,16 +2097,19 @@ class Parser {
       (layer: TableStyleLayer) =>
       (block: DocxIrBlock): DocxIrBlock => {
         if (block.kind !== 'paragraph') return block;
-        if (block.styleId && block.styleId !== this.defaultParagraphStyleId) {
-          return block;
-        }
-        const run = layer.run ?? {};
+        // A table style sits under the paragraph's style: it gives what the
+        // style chain leaves unsaid, and the paragraph's own formatting is
+        // over both.
+        const chain = this.paragraphStyleChain(
+          block.styleId ?? this.defaultParagraphStyleId
+        );
+        const paragraph = unstated(layer.paragraph ?? {}, chain.paragraph);
+        const run = Object.fromEntries(
+          Object.entries(layer.run ?? {}).filter(([key]) => !(key in chain.run))
+        ) as DocxIrRunFormatting;
         return {
           ...block,
-          formatting: mergeParagraphFormatting(
-            layer.paragraph ?? {},
-            block.formatting
-          ),
+          formatting: mergeParagraphFormatting(paragraph, block.formatting),
           ...(Object.keys(run).length > 0
             ? { markFormatting: { ...run, ...block.markFormatting } }
             : {}),
@@ -2098,10 +2123,38 @@ class Parser {
         return {
           ...cell,
           ...(!cell.shading && layer.shading ? { shading: layer.shading } : {}),
+          // The cell's own sides win over the style's.
+          ...(layer.cellBorders
+            ? { borders: { ...layer.cellBorders, ...cell.borders } }
+            : {}),
           children: cell.children.map(block(layer)),
         };
       }),
     }));
+  }
+
+  /** What a paragraph style and the styles it is based on state, merged. */
+  private paragraphStyleChain(id: string | undefined): {
+    paragraph: DocxIrParagraphFormatting;
+    run: DocxIrRunFormatting;
+  } {
+    const chain: string[] = [];
+    for (
+      let at = id;
+      at && !chain.includes(at);
+      at = this.styleBasedOn.get(at)
+    ) {
+      chain.unshift(at);
+    }
+    let paragraph: DocxIrParagraphFormatting = {};
+    let run: DocxIrRunFormatting = {};
+    for (const style of chain) {
+      const own = this.paragraphStyleOwn.get(style);
+      if (!own) continue;
+      paragraph = mergeParagraphFormatting(paragraph, own.paragraph);
+      run = { ...run, ...own.run };
+    }
+    return { paragraph, run };
   }
 
   /**
@@ -2167,6 +2220,9 @@ class Parser {
               run: { ...under.run, ...over.run },
               ...(over.shading ?? under.shading
                 ? { shading: over.shading ?? under.shading }
+                : {}),
+              ...(over.cellBorders || under.cellBorders
+                ? { cellBorders: { ...under.cellBorders, ...over.cellBorders } }
                 : {}),
             },
           ];
@@ -2504,4 +2560,32 @@ function compatibilityMode(settings: XmlElement | undefined): number {
   const mode = Number(stated);
   if (!Number.isFinite(mode) || mode <= 0) return 12;
   return [15, 14, 12, 11].find((known) => mode >= known) ?? 11;
+}
+
+/**
+ * The part of `layer` that `stated` leaves unsaid: spacing and indent side by
+ * side, everything else key by key.
+ */
+function unstated(
+  layer: DocxIrParagraphFormatting,
+  stated: DocxIrParagraphFormatting
+): DocxIrParagraphFormatting {
+  const out: DocxIrParagraphFormatting = {};
+  for (const [key, value] of Object.entries(layer) as Array<
+    [keyof DocxIrParagraphFormatting, unknown]
+  >) {
+    if (key === 'spacing' || key === 'indent') {
+      const own = (stated[key] ?? {}) as Record<string, unknown>;
+      const sides = Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).filter(([side]) =>
+          side === 'lineRule' ? !('lineTwips' in own) : !(side in own)
+        )
+      );
+      if (Object.keys(sides).length > 0)
+        (out as Record<string, unknown>)[key] = sides;
+    } else if (!(key in stated)) {
+      (out as Record<string, unknown>)[key] = value;
+    }
+  }
+  return out;
 }

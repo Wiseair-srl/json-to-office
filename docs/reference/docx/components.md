@@ -940,11 +940,12 @@ The table model is column-major (`columns[].cells[rowIndex]`), so anything belon
 }
 ```
 
-| Field         | Type                                             | Description                                                        |
-| ------------- | ------------------------------------------------ | ------------------------------------------------------------------ |
-| `revision`    | `{ type: 'insert' \| 'delete', author?, date? }` | The row itself was inserted or deleted (`w:trPr/w:ins` \| `w:del`) |
-| `cantSplit`   | `boolean`                                        | Keep this row on one page                                          |
-| `tableHeader` | `boolean`                                        | Repeat this row as a header on each page                           |
+| Field         | Type                                             | Description                                                                                                                                   |
+| ------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `revision`    | `{ type: 'insert' \| 'delete', author?, date? }` | The row itself was inserted or deleted (`w:trPr/w:ins` \| `w:del`)                                                                            |
+| `cantSplit`   | `boolean`                                        | Keep this row on one page                                                                                                                     |
+| `keepNext`    | `boolean`                                        | Keep this row on the same page as the next one; on the first row it keeps the header row with it too. `keepInOnePage` does this for every row |
+| `tableHeader` | `boolean`                                        | Repeat this row as a header on each page                                                                                                      |
 
 A row revision is structural, so it uses a different shape from the text `Revision` above — there is no text to segment. Marking a row deleted also renders its cell text as deleted runs and marks each cell's closing paragraph mark: without that second half, accepting the change in Word would leave an empty row behind instead of removing it.
 

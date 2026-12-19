@@ -123,6 +123,7 @@ export type TableSource<TComment, TRevision, TRowRevision> = {
   rows?: {
     revision?: TRowRevision;
     cantSplit?: boolean;
+    keepNext?: boolean;
     tableHeader?: boolean;
   }[];
   keepInOnePage?: boolean;
@@ -867,7 +868,9 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
   const header: ResolvedRow<TComment, TRevision, TRowRevision> = {
     isHeader: true,
     height: tallest(headerMerges.map((m) => m.height)),
-    keepNext: source.keepInOnePage === true,
+    // The header goes with the first row when that row is kept with the next.
+    keepNext:
+      source.keepInOnePage === true || source.rows?.[0]?.keepNext === true,
     cells: columns.map((column, colIndex) => {
       const merged = headerMerges[colIndex];
       const position = {
@@ -933,7 +936,8 @@ export function resolveTableModel<TComment, TRevision, TRowRevision>(
       ),
       keepNext:
         (source.keepInOnePage === true && !isLastRow) ||
-        (isLastRow && source.keepNext === true),
+        (isLastRow && source.keepNext === true) ||
+        rowProps?.keepNext === true,
       ...(rowProps?.cantSplit !== undefined
         ? { cantSplit: rowProps.cantSplit }
         : {}),

@@ -338,6 +338,12 @@ export function createTablePropsSchema(
                   description: 'Keep this row on one page',
                 })
               ),
+              keepNext: Type.Optional(
+                Type.Boolean({
+                  description:
+                    'Keep this row on the same page as the next one. On the first row it keeps the header row with it too. `keepInOnePage` does this for every row',
+                })
+              ),
               tableHeader: Type.Optional(
                 Type.Boolean({
                   description: 'Repeat this row as a header on each page',

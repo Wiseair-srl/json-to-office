@@ -983,7 +983,30 @@ export class Decompiler {
       out.push({ name: 'paragraph', props: { text: '', [prop]: true } });
       this.pendingBreak = undefined;
     }
+    this.stateSpacingByTables(out);
     return out;
+  }
+
+  /**
+   * The generator puts extra space between a body paragraph and a table
+   * unless the paragraph states its own; an imported one already has the
+   * space it had, so it states it.
+   */
+  private stateSpacingByTables(nodes: ImportedNode[]): void {
+    const normal = this.generated.paragraph('Normal').paragraph.spacing;
+    const body = (node: ImportedNode | undefined) =>
+      node?.name === 'paragraph' && !node.props.themeStyle;
+    nodes.forEach((node, index) => {
+      if (!body(node)) return;
+      const spacing = { ...node.props.spacing };
+      if (nodes[index - 1]?.name === 'table' && spacing.before === undefined) {
+        spacing.before = points(normal?.beforeTwips ?? 0);
+      }
+      if (nodes[index + 1]?.name === 'table' && spacing.after === undefined) {
+        spacing.after = points(normal?.afterTwips ?? 0);
+      }
+      if (Object.keys(spacing).length > 0) node.props.spacing = spacing;
+    });
   }
 
   /* ---------------------------------------------------------------- *
@@ -2015,8 +2038,15 @@ export class Decompiler {
     }
     // Trailing empty paragraphs are how Word ends a cell, not content.
     while (texts.length > 1 && !texts[texts.length - 1]) texts.pop();
-    if (texts.filter(Boolean).length > 1)
+    if (texts.filter(Boolean).length > 1) {
       this.lose('table-cell-blocks', pointer);
+      // A revision is written for one paragraph and generated instead of
+      // the text: kept on joined paragraphs it would hide all but the first.
+      if (revision) {
+        this.lose('tracked-change', pointer, 'in a cell of several paragraphs');
+        revision = undefined;
+      }
+    }
     const text = texts.join('\n');
 
     const first = paragraphs[0];
@@ -2293,8 +2323,13 @@ export class Decompiler {
       ? hoist(columns.map((column) => column.header))
       : {};
 
-    const rowProps = table.rows.slice(bodyStart).map((row) => ({
+    // Rows kept with the next one by one, where the whole table is not.
+    const keptWhole = this.tableKeeps(table).keepInOnePage === true;
+    const rowProps = table.rows.slice(bodyStart).map((row, index, body) => ({
       ...(row.cantSplit ? { cantSplit: true } : {}),
+      ...(!keptWhole && index < body.length - 1 && this.rowKeeps(row)
+        ? { keepNext: true }
+        : {}),
       ...(row.isHeader ? { tableHeader: true } : {}),
       ...(row.revision
         ? {
@@ -2453,6 +2488,25 @@ export class Decompiler {
     return key;
   }
 
+  /** Whether every paragraph of a row keeps with the next, as Word reads it. */
+  private rowKeeps(row: DocxIrTable['rows'][number]): boolean {
+    const paragraphs = row.cells.flatMap((cell) =>
+      cell.children.filter(
+        (block): block is DocxIrParagraph => block.kind === 'paragraph'
+      )
+    );
+    return (
+      paragraphs.length > 0 &&
+      paragraphs.every(
+        (paragraph) =>
+          mergeParagraphFormatting(
+            this.source.paragraph(paragraph.styleId).paragraph,
+            paragraph.formatting
+          ).keepNext === true
+      )
+    );
+  }
+
   /**
    * Keep-with-next on a table's rows, as the generator writes it back:
    * `keepInOnePage` on every row but the last, `keepNext` on the last. A row
@@ -2460,23 +2514,7 @@ export class Decompiler {
    * holds a table on one page.
    */
   private tableKeeps(table: DocxIrTable): Record<string, boolean> {
-    const keeps = (row: DocxIrTable['rows'][number]): boolean => {
-      const paragraphs = row.cells.flatMap((cell) =>
-        cell.children.filter(
-          (block): block is DocxIrParagraph => block.kind === 'paragraph'
-        )
-      );
-      return (
-        paragraphs.length > 0 &&
-        paragraphs.every(
-          (paragraph) =>
-            mergeParagraphFormatting(
-              this.source.paragraph(paragraph.styleId).paragraph,
-              paragraph.formatting
-            ).keepNext === true
-        )
-      );
-    };
+    const keeps = (row: DocxIrTable['rows'][number]) => this.rowKeeps(row);
     const rows = table.rows;
     if (rows.length === 0) return {};
     const out: Record<string, boolean> = {};
