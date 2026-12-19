@@ -725,6 +725,11 @@ export class Decompiler {
       props: {
         theme: this.derived.theme.name,
         ...(ir.settings.language ? { language: ir.settings.language } : {}),
+        // An older mode lays lines, tables and spacing out differently.
+        ...(ir.settings.compatibilityMode !== undefined &&
+        ir.settings.compatibilityMode !== 15
+          ? { compatibilityMode: ir.settings.compatibilityMode }
+          : {}),
         ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
       },
       children,

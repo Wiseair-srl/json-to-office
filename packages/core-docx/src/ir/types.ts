@@ -98,6 +98,8 @@ export interface DocxIrSettings {
    * a section's, which is why it is here and not on the page.
    */
   mirrorMargins?: boolean;
+  /** Word's compatibility mode (`w:compatSetting` compatibilityMode); 15 when absent. */
+  compatibilityMode?: number;
   /** Words the proofer should skip, applied as `w:noProof` on matching runs. */
   noProofWords?: string[];
 }
