@@ -184,6 +184,52 @@ describe('importDocx', () => {
     expect(widths).toEqual([150, undefined, undefined, 85.05]);
   });
 
+  it('keeps a table on one page as the source did', async () => {
+    const table = (props: Record<string, unknown>) => ({
+      name: 'table',
+      props: {
+        columns: [
+          {
+            header: { content: 'Case' },
+            cells: [{ content: 'a' }, { content: 'b' }, { content: 'c' }],
+          },
+        ],
+        ...props,
+      },
+    });
+    const imported = await importDocx(
+      await generate([
+        table({ keepInOnePage: true, keepNext: true }),
+        table({}),
+      ])
+    );
+    const [kept, loose] = flow(imported).filter((n) => n.name === 'table');
+    expect(kept.props).toMatchObject({ keepInOnePage: true, keepNext: true });
+    expect(loose.props.keepInOnePage).toBeUndefined();
+    expect(loose.props.keepNext).toBeUndefined();
+  });
+
+  it('states only the font keys a table cell accepts', async () => {
+    const imported = await importDocx(
+      await generate([
+        {
+          name: 'table',
+          props: {
+            columns: [
+              {
+                header: { content: 'Header' },
+                cells: [{ content: '[Spaced out]{spacing=40}' }],
+              },
+            ],
+          },
+        },
+      ])
+    );
+    const text = JSON.stringify(flow(imported));
+    expect(text).not.toContain('characterSpacing');
+    await expect(regenerate(imported)).resolves.toBeInstanceOf(Buffer);
+  });
+
   it('reads a shape outline in the pixels it was authored in', async () => {
     const imported = await importDocx(
       await generate([
