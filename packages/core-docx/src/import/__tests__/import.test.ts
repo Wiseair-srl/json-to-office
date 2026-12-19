@@ -358,7 +358,15 @@ describe('importDocx', () => {
       await zip.generateAsync({ type: 'uint8array' })
     );
     const nodes = flow(imported);
-    expect(nodes.filter((n) => n.name === 'divider')).toHaveLength(1);
+    // The empty lines keep their height, and the border is drawn once,
+    // under the last of them, through a bordered copy of its style.
+    expect(nodes.map((n) => [n.props.text, n.props.themeStyle])).toEqual([
+      ['First', undefined],
+      ['', undefined],
+      ['', undefined],
+      ['', 'normalBordered'],
+      ['After', undefined],
+    ]);
   });
 
   it('imports the table a one-cell wrapper holds, where the wrapper was', async () => {

@@ -351,10 +351,43 @@ const NO_SIDE: DocxIrBorder = {
   color: { hex: '000000' },
 };
 
+/**
+ * How tall a line set in `sizePoints` is under `spacing`, in points: the
+ * stated height of an exact line, otherwise at least the font's natural line
+ * (about 1.2 times its size, as Office fonts are drawn) times the multiple.
+ */
+function lineHeightPoints(
+  sizePoints: number,
+  spacing: DocxIrParagraphFormatting['spacing']
+): number {
+  const natural = sizePoints * 1.2;
+  if (spacing?.lineTwips === undefined) return natural;
+  if (spacing.lineRule === 'exact') return spacing.lineTwips / 20;
+  if (spacing.lineRule === 'atLeast') {
+    return Math.max(natural, spacing.lineTwips / 20);
+  }
+  return natural * (spacing.lineTwips / 240);
+}
+
+/** The tallest empty line a `divider`, drawn on a hairline, stands in for. */
+const DIVIDER_LINE_POINTS = 2;
+
+/**
+ * An empty paragraph that only draws a bottom border, as a `divider`.
+ *
+ * A divider is drawn on a hairline, so it stands in only for a paragraph
+ * whose empty line is one too (`markPoints` is its mark's size). A paragraph
+ * with a line of real height keeps it, as an empty paragraph with its
+ * border: as a divider, everything after it moved up by that line.
+ */
 function dividerOf(
   truth: DocxIrParagraphFormatting,
-  measureTwips: number
+  measureTwips: number,
+  markPoints: number
 ): ImportedNode | undefined {
+  if (lineHeightPoints(markPoints, truth.spacing) > DIVIDER_LINE_POINTS) {
+    return undefined;
+  }
   const borders = truth.borders;
   const rule = drawn(borders?.bottom);
   if (
@@ -1413,7 +1446,13 @@ export class Decompiler {
         (node) => node.kind === 'bookmarkStart' || node.kind === 'bookmarkEnd'
       )
     ) {
-      const rule = dividerOf(truth, this.measureTwips);
+      const rule = dividerOf(
+        truth,
+        this.measureTwips,
+        (paragraph.markFormatting?.sizeHalfPoints ??
+          sourceStyle.run.sizeHalfPoints ??
+          20) / 2
+      );
       if (rule) return { nodes: [rule] };
     }
     const options: TextOptions = {

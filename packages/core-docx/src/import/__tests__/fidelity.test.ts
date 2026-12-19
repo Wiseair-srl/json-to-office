@@ -443,3 +443,34 @@ describe('a table cell in a paragraph style of its own', () => {
     ]);
   });
 });
+
+describe('an empty paragraph that draws a bottom border', () => {
+  const ruled = (line: string) =>
+    generated(paragraphs(['Above', 'x', 'Below']), (xml) =>
+      xml.replace(
+        /<w:p><w:pPr>(<w:pStyle w:val="Normal"\/>)<w:spacing\/><\/w:pPr><w:r><w:t xml:space="preserve">x<\/w:t><\/w:r><\/w:p>/,
+        `<w:p><w:pPr>$1<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="1" w:color="0E7C86"/></w:pBdr><w:spacing ${line}/></w:pPr></w:p>`
+      )
+    );
+
+  it('is a divider when its line is a hairline', async () => {
+    const imported = await importDocx(
+      await ruled('w:line="20" w:lineRule="exact"')
+    );
+    expect(flow(imported).map((n) => n.name)).toEqual([
+      'paragraph',
+      'divider',
+      'paragraph',
+    ]);
+  });
+
+  it('keeps its line when the line has height', async () => {
+    const imported = await importDocx(await ruled('w:after="200"'));
+    expect(flow(imported).map((n) => n.name)).toEqual([
+      'paragraph',
+      'paragraph',
+      'paragraph',
+    ]);
+    expect(flow(imported)[1].props.text).toBe('');
+  });
+});
