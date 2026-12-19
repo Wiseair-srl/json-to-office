@@ -243,7 +243,12 @@ export function buildDocument(
     // paragraph — a two-word line spread edge to edge. `w:doNotExpandShiftReturn`
     // sets that line flush like the last line of a paragraph, the way every
     // reader expects. docx keeps compatibility mode 15 alongside it.
-    compatibility: { doNotExpandShiftReturn: true },
+    compatibility: {
+      doNotExpandShiftReturn: true,
+      ...(ir.settings.compatibilityMode !== undefined
+        ? { version: ir.settings.compatibilityMode }
+        : {}),
+    },
     ...(ir.numbering.length > 0
       ? { numbering: { config: ir.numbering.map(numberingConfig) } }
       : {}),

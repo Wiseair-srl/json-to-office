@@ -204,3 +204,33 @@ describe('a table style with a header row and bands', () => {
     ).toEqual(['#EEEEEE', 'transparent', '#EEEEEE']);
   });
 });
+
+describe("Word's compatibility mode", () => {
+  const generate = (props: Record<string, unknown>) =>
+    generateBufferFromJson({
+      name: 'docx',
+      props: { theme: 'minimal', ...props },
+      children: [
+        {
+          name: 'section',
+          children: [{ name: 'paragraph', props: { text: 'x' } }],
+        },
+      ],
+    } as never);
+
+  it('comes back when it is an older one', async () => {
+    const imported = await importDocx(
+      await generate({ compatibilityMode: 14 })
+    );
+    expect((imported.document as unknown as Node).props.compatibilityMode).toBe(
+      14
+    );
+  });
+
+  it('is left out when it is the current one', async () => {
+    const imported = await importDocx(await generate({}));
+    expect(
+      (imported.document as unknown as Node).props.compatibilityMode
+    ).toBeUndefined();
+  });
+});

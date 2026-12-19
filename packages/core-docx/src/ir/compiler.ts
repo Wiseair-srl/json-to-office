@@ -444,6 +444,9 @@ export function compileDocument(
       updateFields: true,
       trackRevisions: structure.trackRevisions === true,
       ...(structure.mirrorMargins === true ? { mirrorMargins: true } : {}),
+      ...(structure.compatibilityMode !== undefined
+        ? { compatibilityMode: structure.compatibilityMode }
+        : {}),
       ...(noProofWords(structure.theme)
         ? { noProofWords: noProofWords(structure.theme) }
         : {}),

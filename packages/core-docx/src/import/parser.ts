@@ -250,6 +250,7 @@ class Parser {
         ...(language ? { language } : {}),
         updateFields: toggle(child(settings, 'w:updateFields')) ?? false,
         trackRevisions: toggle(child(settings, 'w:trackRevisions')) ?? false,
+        compatibilityMode: compatibilityMode(settings),
       },
       ...(theme ? { theme } : {}),
       styles,
@@ -2486,4 +2487,21 @@ export function parseDocx(
       ? { defaultParagraphStyleId: parser.defaultParagraphStyleId }
       : {}),
   };
+}
+
+/**
+ * Word's compatibility mode. A file that does not state one was written for
+ * Word 2007, and Word opens it in that mode; a mode between the ones the
+ * generator writes takes the older one, which lays out the same.
+ */
+function compatibilityMode(settings: XmlElement | undefined): number {
+  const stated = elements(
+    child(settings, 'w:compat') ?? emptyElement,
+    'w:compatSetting'
+  ).find((setting) => setting.attrs['w:name'] === 'compatibilityMode')?.attrs[
+    'w:val'
+  ];
+  const mode = Number(stated);
+  if (!Number.isFinite(mode) || mode <= 0) return 12;
+  return [15, 14, 12, 11].find((known) => mode >= known) ?? 11;
 }

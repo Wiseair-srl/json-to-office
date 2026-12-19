@@ -25,6 +25,7 @@ export interface ProcessedDocument {
   trackRevisions?: boolean;
   /** Mirror the margins of facing pages, for printing on both sides */
   mirrorMargins?: boolean;
+  compatibilityMode?: number;
   /** Default document language (BCP-47) applied to docDefaults proofing */
   language?: string;
 }
@@ -158,6 +159,7 @@ export async function processResolvedDocument(
     themeName,
     trackRevisions: document.props.trackRevisions,
     mirrorMargins: document.props.mirrorMargins,
+    compatibilityMode: document.props.compatibilityMode,
     language: document.props.language,
   };
 }
