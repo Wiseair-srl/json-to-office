@@ -4,7 +4,18 @@
  * JSON a file was generated from, and measuring two files against each other.
  */
 import { Command } from 'commander';
-import { readFileSync, realpathSync, statSync, writeFileSync } from 'fs';
+import {
+  closeSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'fs';
+import { randomBytes } from 'crypto';
 import { basename, dirname, extname, join, resolve } from 'path';
 import chalk from 'chalk';
 import {
@@ -48,10 +59,28 @@ function swapCase(text: string): string {
   );
 }
 
-function sameFile(a: string, b: string): boolean {
+/** The file-system calls `caseInsensitiveDir` makes, replaceable in tests. */
+export interface CaseProbeFs {
+  /** Names of the entries in a directory. */
+  list(directory: string): string[];
+  /** Device and inode of a path, without following a final symlink. */
+  identity(path: string): { dev: number; ino: number };
+  /** Create an empty file, failing if anything already has that name. */
+  createExclusive(path: string): void;
+  remove(path: string): void;
+}
+
+const nodeCaseProbeFs: CaseProbeFs = {
+  list: (directory) => readdirSync(directory),
+  identity: (path) => lstatSync(path),
+  createExclusive: (path) => closeSync(openSync(path, 'wx')),
+  remove: (path) => unlinkSync(path),
+};
+
+function sameEntry(fs: CaseProbeFs, a: string, b: string): boolean {
   try {
-    const x = statSync(a);
-    const y = statSync(b);
+    const x = fs.identity(a);
+    const y = fs.identity(b);
     return x.dev === y.dev && x.ino === y.ino;
   } catch {
     return false;
@@ -59,17 +88,51 @@ function sameFile(a: string, b: string): boolean {
 }
 
 /**
- * Whether names in an existing directory are matched without regard to case:
- * the directory is reachable under a case-swapped spelling of its own name.
- * A path with no letters to swap gives no evidence, and counts as
- * case-sensitive.
+ * Whether names inside an existing directory are matched without regard to
+ * case. Decided by a lookup in the directory itself, never by its own name in
+ * its parent, so `/` and a mount point whose file system has other case rules
+ * than its parent's are judged by their own rules. An existing entry with
+ * letters is looked up under a case-swapped name; with none, a uniquely named
+ * probe file is created, looked up the same way and removed. A directory with
+ * no such entry that cannot be written to gives no evidence, and counts as
+ * case-sensitive: the check then refuses fewer collisions, never more.
  */
-function caseInsensitiveDir(directory: string): boolean {
-  const name = basename(directory);
-  const probe = /[a-zA-Z]/.test(name)
-    ? join(dirname(directory), swapCase(name))
-    : swapCase(directory);
-  return probe !== directory && sameFile(directory, probe);
+export function caseInsensitiveDir(
+  directory: string,
+  fs: CaseProbeFs = nodeCaseProbeFs
+): boolean {
+  let entries: string[];
+  try {
+    entries = fs.list(directory);
+  } catch {
+    return false;
+  }
+  const names = new Set(entries);
+  for (const name of entries) {
+    const swapped = swapCase(name);
+    if (swapped === name) continue;
+    // Two entries differing only in case: the directory tells them apart.
+    if (names.has(swapped)) return false;
+    return sameEntry(fs, join(directory, name), join(directory, swapped));
+  }
+  const probe = join(
+    directory,
+    `.jto-case-probe-${process.pid}-${randomBytes(6).toString('hex')}`
+  );
+  try {
+    fs.createExclusive(probe);
+  } catch {
+    return false;
+  }
+  try {
+    return sameEntry(fs, probe, join(directory, swapCase(basename(probe))));
+  } finally {
+    try {
+      fs.remove(probe);
+    } catch {
+      // Best effort: a probe that cannot be removed changes no answer.
+    }
+  }
 }
 
 /**

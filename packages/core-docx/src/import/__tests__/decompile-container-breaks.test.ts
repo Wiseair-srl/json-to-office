@@ -105,6 +105,89 @@ describe('import: breaks stay in their container', () => {
     );
   });
 
+  it('records a leading text box break instead of keeping its flag', async () => {
+    const imported = await importDocx(
+      await edited(
+        {},
+        [
+          { name: 'paragraph', props: { text: 'Alpha' } },
+          {
+            name: 'text-box',
+            props: { renderAs: 'shape', width: 200, height: 100 },
+            children: [{ name: 'paragraph', props: { text: 'Inside' } }],
+          },
+          { name: 'paragraph', props: { text: 'Bravo' } },
+        ],
+        'word/document.xml',
+        (xml) =>
+          xml.replace(
+            '<w:t xml:space="preserve">Inside</w:t>',
+            '<w:br w:type="column"/><w:t xml:space="preserve">Inside</w:t>'
+          )
+      )
+    );
+    const flagged = everyNode(imported.document).filter(
+      (node) => node.props?.pageBreak || node.props?.columnBreak
+    );
+    expect(flagged).toEqual([]);
+    expect(JSON.stringify(imported.document)).toContain('Inside');
+    expect(imported.report.findings).toContainEqual(
+      expect.objectContaining({
+        construct: 'contained-break',
+        outcome: 'drop',
+        detail: 'column break inside a text box',
+      })
+    );
+  });
+
+  it('records a leading header break instead of keeping its flag', async () => {
+    const imported = await importDocx(
+      await edited(
+        { header: [{ name: 'paragraph', props: { text: 'Head' } }] },
+        [{ name: 'paragraph', props: { text: 'Alpha' } }],
+        'word/header1.xml',
+        (xml) =>
+          xml.replace(/(<w:t[^>]*>Head<\/w:t>)/, '<w:br w:type="page"/>$1')
+      )
+    );
+    expect(breaks(imported)).toEqual([]);
+    expect(JSON.stringify(imported.document)).toContain('Head');
+    expect(imported.report.findings).toContainEqual(
+      expect.objectContaining({
+        construct: 'contained-break',
+        outcome: 'drop',
+        detail: 'page break inside a header or footer',
+      })
+    );
+  });
+
+  it('keeps a leading body break on its paragraph', async () => {
+    const imported = await importDocx(
+      await edited(
+        {},
+        [
+          { name: 'paragraph', props: { text: 'Alpha' } },
+          { name: 'paragraph', props: { text: 'Bravo' } },
+        ],
+        'word/document.xml',
+        (xml) =>
+          xml.replace(
+            '<w:t xml:space="preserve">Bravo</w:t>',
+            '<w:br w:type="page"/><w:t xml:space="preserve">Bravo</w:t>'
+          )
+      )
+    );
+    expect(breaks(imported)).toEqual([
+      expect.objectContaining({
+        name: 'paragraph',
+        props: expect.objectContaining({ text: 'Bravo', pageBreak: true }),
+      }),
+    ]);
+    expect(imported.report.findings).not.toContainEqual(
+      expect.objectContaining({ construct: 'contained-break' })
+    );
+  });
+
   it('keeps a break-only paragraph that is all its container holds', async () => {
     const imported = await importDocx(
       await edited(

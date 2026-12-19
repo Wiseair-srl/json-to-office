@@ -1217,7 +1217,20 @@ export class Decompiler {
       (inline.breakBefore !== undefined || inline.breakAfter !== undefined);
 
     if (inline.breakBefore && !onlyBreak) {
-      props[inline.breakBefore === 'page' ? 'pageBreak' : 'columnBreak'] = true;
+      if (context === 'flow') {
+        props[inline.breakBefore === 'page' ? 'pageBreak' : 'columnBreak'] =
+          true;
+      } else {
+        // A text box or a header has no page or column of its own to end:
+        // the break is recorded as lost, as one at the end would be.
+        this.lose(
+          'contained-break',
+          pointer,
+          `${inline.breakBefore} break inside a ${
+            context === 'box' ? 'text box' : 'header or footer'
+          }`
+        );
+      }
     }
 
     if (!onlyObjects && !onlyBreak) {
