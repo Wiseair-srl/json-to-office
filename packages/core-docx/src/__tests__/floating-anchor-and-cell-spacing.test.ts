@@ -129,4 +129,14 @@ describe('a table cell of several paragraphs', () => {
     expect(body).toMatch(/w:line="400"/);
     expect(body).toMatch(/<w:jc w:val="center"\/>/);
   });
+
+  it('keeps a paragraph item with the next when it says so', async () => {
+    const tc = await cellXml([
+      { name: 'paragraph', props: { text: 'Label', keepNext: true } },
+      'Body',
+    ]);
+    const [label, body] = tc.match(/<w:p>.*?<\/w:p>/gs)!;
+    expect(label).toContain('<w:keepNext/>');
+    expect(body).not.toContain('<w:keepNext/>');
+  });
 });

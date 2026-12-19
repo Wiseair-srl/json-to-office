@@ -5732,6 +5732,8 @@ function compileTableCell(
       spacing?: { before?: number; after?: number };
       alignment?: string;
       lineSpacing?: unknown;
+      keepNext?: boolean;
+      keepLines?: boolean;
     },
     mark: DocxIrParagraphMarkRevision | undefined
   ): DocxIrParagraph => {
@@ -5783,15 +5785,16 @@ function compileTableCell(
                 }
               : {}),
         },
-        ...(keepNext ? { keepNext: true } : {}),
+        ...(keepNext || own.keepNext ? { keepNext: true } : {}),
+        ...(own.keepLines ? { keepLines: true } : {}),
       },
       ...(mark ? { markRevision: mark } : {}),
     };
   };
 
   // A cell of several paragraphs: one per item, the first under the cell's
-  // own id. A paragraph item may state its own `spacing`, `alignment` and
-  // `font.lineSpacing`. A comment covers the first; a revision cannot be stated
+  // own id. A paragraph item may state its own `spacing`, `alignment`,
+  // `font.lineSpacing`, `keepNext` and `keepLines`. A comment covers the first; a revision cannot be stated
   // on one.
   const items = cell.items;
   const paragraphs: DocxIrParagraph[] = items
@@ -5814,6 +5817,8 @@ function compileTableCell(
             ...(props.font?.lineSpacing !== undefined
               ? { lineSpacing: props.font.lineSpacing }
               : {}),
+            ...(props.keepNext === true ? { keepNext: true } : {}),
+            ...(props.keepLines === true ? { keepLines: true } : {}),
           },
           // A revision id marks one paragraph mark only.
           index === 0 ? markRevision : undefined
