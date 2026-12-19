@@ -164,7 +164,10 @@ describe('importing by path', () => {
     });
     const json = JSON.stringify(inspected.document);
     expect(json).not.toContain('data:image/');
-    expect(json).toContain(path.join(imported.imagesDir, 'image-001.png'));
+    // Compared as JSON writes it: a Windows path's backslashes are escaped in
+    // the serialized document, so the raw path is not a substring of it.
+    const file = path.join(imported.imagesDir, 'image-001.png');
+    expect(json).toContain(JSON.stringify(file).slice(1, -1));
   });
 
   it(
