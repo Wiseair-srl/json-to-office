@@ -8,6 +8,8 @@
  * an empty one is a difference the importer did not notice.
  */
 export const DOCX_IMPORT_KNOWN_GAPS: Record<string, number> = {
+  // nested-table:approximate×1 (a table inside a note is read as text)
+  'annotations/endnote-table': 0.5,
   // table-cell-blocks:approximate×1
   'annotations/comment-in-nested-containers': 0.15,
   // not reported
