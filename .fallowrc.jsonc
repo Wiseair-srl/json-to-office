@@ -9,6 +9,8 @@
   // These five publish `"./*": "./dist/*.js"`, which makes fallow read every
   // source file as an entry point and hides all of their unused exports. Check
   // those exports anyway; `ignoreExports` exempts the subpaths tsup builds.
+  // Adding a package here makes CI count its old findings as new in that pull
+  // request.
   "workspaces": {
     "settings": {
       "packages/core-docx": { "includeEntryExports": true },
@@ -71,6 +73,9 @@
   "ignorePatterns": ["scripts/fixtures/renderer-import-boundaries/**"],
 
   "rules": {
+    // Only warnings by default.
+    "unused-dev-dependency": "error",
+    "unused-optional-dependency": "error",
     // Misses calls through the playground's DI container, so mostly false alarms.
     "unused-class-member": "off",
   },
