@@ -1,0 +1,77 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "minimumVersion": "4.0.1",
+
+  // Everything published to npm. What these packages export from their index is
+  // consumed outside this repository, so it is never "unused".
+  "publicPackages": ["@json-to-office/*", "!@json-to-office/design-evals"],
+
+  // These five publish `"./*": "./dist/*.js"`, which makes fallow read every
+  // source file as an entry point and hides all of their unused exports. Check
+  // those exports anyway; `ignoreExports` exempts the subpaths tsup builds.
+  "workspaces": {
+    "settings": {
+      "packages/core-docx": { "includeEntryExports": true },
+      "packages/core-pptx": { "includeEntryExports": true },
+      "packages/shared": { "includeEntryExports": true },
+      "packages/shared-docx": { "includeEntryExports": true },
+      "packages/shared-pptx": { "includeEntryExports": true },
+    },
+  },
+
+  // Public subpaths other than the index. Keep in step with `entry` in each
+  // package's tsup.config.ts.
+  "ignoreExports": [
+    {
+      "file": "packages/core-docx/src/plugin/example/index.ts",
+      "exports": ["*"],
+    },
+    { "file": "packages/shared-docx/src/schemas/**", "exports": ["*"] },
+    {
+      "file": "packages/shared-docx/src/validation/unified/index.ts",
+      "exports": ["*"],
+    },
+    { "file": "packages/shared-pptx/src/schemas/**", "exports": ["*"] },
+    {
+      "file": "packages/shared/src/schemas/{schema-utils,slide-content}.ts",
+      "exports": ["*"],
+    },
+    {
+      "file": "packages/shared/src/schemas/slide-content/**",
+      "exports": ["*"],
+    },
+    {
+      "file": "packages/shared/src/validation/unified/index.ts",
+      "exports": ["*"],
+    },
+    { "file": "packages/shared/src/utils/semver.ts", "exports": ["*"] },
+    { "file": "packages/shared/src/types/warnings.ts", "exports": ["*"] },
+    {
+      "file": "packages/shared/src/{plugin,rendering}/index.ts",
+      "exports": ["*"],
+    },
+    {
+      "file": "packages/shared/src/{fonts,images,rendering}/node.ts",
+      "exports": ["*"],
+    },
+  ],
+
+  // Exporting the type of an exported function's argument is a convention here,
+  // not dead code.
+  "ignoreExportsUsedInFile": { "type": true, "interface": true },
+
+  "ignoreDependencies": [
+    // Resolved by path in scripts/generate-notices.ts.
+    "@office-open/core",
+    // Only named in a JSDoc type in the playground's PostCSS config.
+    "postcss-load-config",
+  ],
+
+  // Deliberately broken imports: the fixtures of check-renderer-import-boundaries.
+  "ignorePatterns": ["scripts/fixtures/renderer-import-boundaries/**"],
+
+  "rules": {
+    // Misses calls through the playground's DI container, so mostly false alarms.
+    "unused-class-member": "off",
+  },
+}
