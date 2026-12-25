@@ -145,6 +145,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A pull request is checked out as a merge commit; its first parent
+          # is the base that `check:dead-code` compares against.
+          fetch-depth: 2
 
       - uses: pnpm/action-setup@v4
 
@@ -172,6 +176,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm lint
+
+      # Fails only on dead code this pull request introduces; older findings in
+      # the files it touches are listed but do not count. Fallow reads the base
+      # with the base's own config, so a pull request that edits the config
+      # would see old findings as new ones: skip it there and say so.
+      - name: Check for new dead code
+        if: github.event_name == 'pull_request'
+        env:
+          DO_NOT_TRACK: '1'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- .fallowrc.jsonc; then
+            pnpm check:dead-code --base HEAD^1
+          else
+            echo '::notice::.fallowrc.jsonc changed: new dead code was not checked.'
+          fi
 
       - run: pnpm format:check
 
